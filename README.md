@@ -73,6 +73,15 @@ docker run --rm -p 8000:8000 -v "$PWD/workspace:/app/workspace" cleanerandpressu
 
 ## Uso de la interfaz
 
+**Idioma.** El botón **ES / EN** de la cabecera cambia toda la interfaz entre español e inglés al
+momento, sin recargar, y se recuerda en el navegador. Los textos que llegan del programa (avisos,
+diagnósticos de la IA) se traducen con las tablas propias y, con la IA conectada, con Claude. Los
+archivos exportados siguen en inglés.
+
+**Revisión por IA en directo.** Al procesar o simular con la IA, la zona central muestra lo que está
+mirando, la **nota (0–10)** de cada ronda y lo que cambia; al final se queda con la ronda de mejor
+nota si la IA no ha dado el resultado por bueno. Detalles: [docs/IA.md](docs/IA.md).
+
 1. **Cargar STL…** (o arrastrar el archivo al visor). También puede cargar un *ejemplo sintético*.
    Se guarda una copia intacta del archivo en `workspace/` y se trabaja siempre sobre otra copia.
 2. **▶ Procesamiento automático completo**, o bien las operaciones una a una:
@@ -258,7 +267,9 @@ app/                    servidor web local y visor
   main.py               arranque (python -m app.main)
   server.py             API HTTP
   bilateral_api.py      API del modo bilateral
-  static/               index.html, app.js, viewer.js (WebGL2), style.css; bilateral.html/.js/.css
+  jobs.py               trabajos en segundo plano con progreso en directo (revisión por IA)
+  static/               index.html, app.js, viewer.js (WebGL2), style.css; bilateral.html/.js/.css;
+                        live.js (revisión por IA en directo), i18n.js (español / inglés)
 core/                   núcleo geométrico (NumPy/SciPy)
   mesh.py               malla indexada y topología
   mesh_io.py            lectura STL; escritura STL/OBJ/PLY
@@ -284,7 +295,8 @@ core/                   núcleo geométrico (NumPy/SciPy)
   frames.py             marcos de coordenadas comunes (pie, postura, escáner) y matrices 4×4
   align.py              alineación a posteriori de STL antiguos con su CSV (registro rígido)
   synthetic.py          escaneos sintéticos con verdad-terreno
-tests/test_processing.py, tests/test_bilateral.py, tests/test_insole_ai.py, tests/test_frames.py
+tests/test_processing.py, tests/test_bilateral.py, tests/test_insole_ai.py, tests/test_frames.py,
+tests/test_live_ai.py
 scripts/                ejemplos, tabla de escenarios, comparativa de suavizado y align_existing.py
 samples/                dos escaneos sintéticos de ejemplo
 docs/                   investigación técnica, parámetros, modo bilateral, plantilla e IA

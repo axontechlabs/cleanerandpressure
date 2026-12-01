@@ -66,6 +66,13 @@ sobre la nube (`x_local_mm`, `y_local_mm`, `unloaded_height_mm`) del CSV y escri
 Si no coincide con lo declarado, se avisa y se ofrece *Intercambiar pies*. La geometría nunca se
 refleja para "arreglarlo".
 
+**Intercambiar sin reprocesar.** *Intercambiar pies* funciona en cualquier momento, también después de
+procesar: la limpieza de cada escaneo no depende del lado en que se cargó (el lado medial se deduce de
+la geometría), así que se conservan los sólidos limpios, su validación y la revisión por IA. Si ya
+había colocación o simulación, se rehace al momento con los mismos parámetros (segundos, sin IA).
+Al terminar el procesado, si la geometría indica con confianza media o alta que **los dos** escaneos
+están cruzados, aparece el aviso con el botón *Intercambiar ahora (sin reprocesar)*.
+
 **Orientación respecto al suelo.** No se supone que la planta sea plana ni que el escaneo esté
 horizontal. Se busca el plano sobre el que apoyaría un pie rígido cargado en su línea de carga: la
 cara de la envolvente convexa de la planta que contiene la proyección de ese punto (normalmente el

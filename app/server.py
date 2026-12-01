@@ -86,6 +86,82 @@ def _with_state(report):
     return {"report": report, "state": pipe.state()}
 
 
+# Trabajos en segundo plano (revisión por IA en directo). Compartido con el modo bilateral.
+from app.jobs import JobManager  # noqa: E402
+from core.bilateral import BilateralError  # noqa: E402
+
+jobs = JobManager(clean=_clean, expected_errors=(PipelineError, AIError, BilateralError))
+
+
+def _auto_job(body: dict, manual):
+    def fn(job):
+        if manual is not None and pipe.work is not None and len(manual) == pipe.work.n_faces:
+            pipe.manual = manual.copy()
+        lang = body.get("lang", "es")
+        if body.get("sin_ia") or (body.get("segment") or {}).get("mode") == "planta":
+            job.emit({"type": "stage", "label": pipe.name or "", "text": "procesamiento automático (sin IA)"})
+            return _with_state(pipe.auto(body))
+        from core.ai_tuner import auto_with_ai, require_client
+        client = require_client(body.get("model") or None)
+        res = auto_with_ai(pipe, client, body, rounds=int(body.get("rounds", 6)), emit=job.emit,
+                           should_stop=lambda: job.cancel_requested, label=pipe.name or "", lang=lang)
+        return _with_state(res)
+    return fn
+
+
+async def job_auto(request: Request):
+    try:
+        body = await _body_json(request)
+    except PipelineError as e:
+        return _json({"error": str(e)}, 400)
+    manual = None
+    if body.get("manual_b64"):
+        manual = np.frombuffer(base64.b64decode(body["manual_b64"]), dtype=np.uint8)
+    job = jobs.start("auto", _auto_job(body, manual), lock)
+    return _json({"job": job.id})
+
+
+async def job_ai_cut(request: Request):
+    try:
+        body = await _body_json(request)
+    except PipelineError as e:
+        return _json({"error": str(e)}, 400)
+
+    def fn(job):
+        from core.ai_tuner import tune_cut
+        if pipe.work is None:
+            raise PipelineError("Cargue primero un STL.")
+        if "analisis" not in pipe.reports:
+            pipe.analyze()
+        if "recortado" not in pipe.stages:
+            pipe.autotune_cut(body.get("segment"), body.get("cut"), body.get("planes"))
+        client = ai_client.ClaudeClient(model=body.get("model") or None)
+        res = tune_cut(pipe, client, rounds=int(body.get("rounds", 3)), planes=body.get("planes"),
+                       smooth=body.get("smooth"), emit=job.emit, should_stop=lambda: job.cancel_requested,
+                       label=pipe.name or "", lang=body.get("lang", "es"))
+        return _with_state(res)
+    job = jobs.start("ai_cut", fn, lock)
+    return _json({"job": job.id})
+
+
+async def i18n(request: Request):
+    """Traduce al inglés textos de la interfaz que vienen del servidor (avisos, diagnósticos de la IA)."""
+    try:
+        body = await _body_json(request)
+    except PipelineError as e:
+        return _json({"error": str(e)}, 400)
+    texts = [t for t in (body.get("texts") or []) if isinstance(t, str)][:200]
+    from core import report_en
+
+    def do():
+        first = {t: report_en.translate(t) for t in texts}
+        left = [t for t, v in first.items() if v == t and report_en._SPANISH.search(t)]
+        if left:
+            report_en._ai_translate(left)
+        return {t: report_en.translate(t) for t in texts}
+    return _json({"translations": await asyncio.to_thread(do)})
+
+
 # ------------------------------------------------------------------------- rutas
 BUILD = str(int(time.time()))
 
@@ -351,6 +427,9 @@ routes = [
     Route("/api/ai/key", ai_key, methods=["POST"]),
     Route("/api/ai/test", ai_test, methods=["POST"]),
     Route("/api/ai/cut", ai_cut, methods=["POST"]),
+    Route("/api/job/auto", job_auto, methods=["POST"]),
+    Route("/api/job/ai_cut", job_ai_cut, methods=["POST"]),
+    Route("/api/i18n", i18n, methods=["POST"]),
     Route("/api/cut_views.png", cut_views),
     Route("/api/upload", upload, methods=["POST"]),
     Route("/api/sample/{name}", sample, methods=["POST"]),
@@ -377,7 +456,8 @@ routes = [
 # Modo bilateral (dos pies): rutas propias, sesión independiente de la de un pie.
 from app.bilateral_api import make_routes  # noqa: E402
 
-routes += make_routes(STATIC, WORKSPACE, _json, _body_json)
+routes += make_routes(STATIC, WORKSPACE, _json, _body_json, jobs)
+routes += jobs.routes(_json)
 routes.append(Mount("/static", StaticFiles(directory=STATIC), name="static"))
 
 class _NoCacheStatic:

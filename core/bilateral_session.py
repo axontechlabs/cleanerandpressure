@@ -53,20 +53,59 @@ class BilateralSession:
         side = self._slot(side)
         rep = self.pipes[side].load(data, name)
         self.process_reports.pop(side, None)
+        self._side_check = {}
         self.reset_results()
         return rep
 
     def swap(self) -> dict:
+        """Intercambia los escaneos izquierdo y derecho SIN reprocesarlos.
+
+        La limpieza de cada escaneo no depende del lado declarado (el lado medial se deduce de la
+        geometría), así que los sólidos ya procesados, su validación y la revisión por IA se
+        conservan. Si ya había colocación o simulación, se rehacen al momento con los mismos
+        parámetros (segundos, sin IA).
+        """
+        had_place = bool(self.placements)
+        prev_sim = dict(self.result["params"]) if self.result is not None else None
+        stance = asdict(self.stance)
         self.pipes["izquierdo"], self.pipes["derecho"] = self.pipes["derecho"], self.pipes["izquierdo"]
         a, b = self.process_reports.get("izquierdo"), self.process_reports.get("derecho")
         self.process_reports = {k: v for k, v in (("izquierdo", b), ("derecho", a)) if v is not None}
         self.reset_results()
-        return self.state()
+        self.stance = StanceParams.from_dict(stance)
+        redo = None
+        if (had_place or prev_sim is not None) and self._valid_both():
+            self.place(stance)
+            redo = "colocacion"
+            if prev_sim is not None:
+                self.simulate(prev_sim, None)
+                redo = "simulacion"
+        self._side_check = self._safe_side_check()
+        return {"swapped": True, "reprocessed": False, "redone": redo}
 
-    def process(self, params: dict | None = None, ai_client=None, ai_rounds: int = 6) -> dict:
+    def _valid_both(self) -> bool:
+        return all("solido" in self.pipes[s].stages and self.process_reports.get(s, {}).get("valid") for s in SIDES)
+
+    def side_check(self) -> dict:
+        """Lado detectado por la geometría frente al declarado, para avisar (y ofrecer el intercambio)."""
+        if not self._valid_both():
+            return {}
+        out = {}
+        for s in SIDES:
+            p = self.pipes[s]
+            f = prepare_foot(p.stages["suavizado"], p.stages["solido"], s, self.stance.load_point)
+            out[s] = {"declared": s, "detected": f.detected_side, "confidence": f.side_confidence}
+        both = all(out[s]["detected"] != s for s in SIDES)
+        sure = all(out[s]["confidence"] in ("alta", "media") for s in SIDES)
+        out["swap_suggested"] = bool(both and sure)
+        return out
+
+    def process(self, params: dict | None = None, ai_client=None, ai_rounds: int = 6, emit=None,
+                should_stop=None, lang: str = "es") -> dict:
         """Limpia ambos escaneos por separado con el pipeline existente y valida los sólidos.
 
-        Con ``ai_client``, el corte de cada pie lo revisa y reajusta la IA dentro del proceso.
+        Con ``ai_client``, el corte de cada pie lo revisa y reajusta la IA dentro del proceso; cada
+        ronda se emite en directo por ``emit`` y ``should_stop`` la detiene (quedándose con el mejor).
         """
         for s in SIDES:
             if self.pipes[s].work is None:
@@ -74,9 +113,12 @@ class BilateralSession:
         out = {}
         for s in SIDES:
             t0 = time.time()
+            if emit:
+                emit({"type": "stage", "label": s, "text": "limpieza del escaneo"})
             if ai_client is not None:
                 from .ai_tuner import auto_with_ai
-                r = auto_with_ai(self.pipes[s], ai_client, params, rounds=ai_rounds)
+                r = auto_with_ai(self.pipes[s], ai_client, params, rounds=ai_rounds, emit=emit,
+                                 should_stop=should_stop, label=s, lang=lang)
             else:
                 r = self.pipes[s].auto(params)
             v = r["validacion"]
@@ -87,12 +129,21 @@ class BilateralSession:
                 "warnings": sum((r.get(k, {}).get("warnings", []) for k in ("segmentacion", "recortado", "suavizado")), []),
                 "deviation_mean_mm": v.get("quality", {}).get("deviation", {}).get("mean"),
                 "cobertura": (r.get("recortado") or {}).get("cobertura"),
-                "ia": ({"history": r["ia"]["history"], "model": r["ia"]["model"], "usage": r["ia"]["usage"]}
+                "ia": ({"history": r["ia"]["history"], "model": r["ia"]["model"], "usage": r["ia"]["usage"],
+                        "grade": r["ia"].get("grade"), "approved": r["ia"].get("approved"),
+                        "restored_round": r["ia"].get("restored_round")}
                        if r.get("ia") else None),
             }
         self.process_reports = out
         self.reset_results()
+        self._side_check = self._safe_side_check()
         return out
+
+    def _safe_side_check(self) -> dict:
+        try:
+            return self.side_check()
+        except Exception:  # noqa: BLE001 - es solo un aviso
+            return {}
 
     # ------------------------------------------------------------------ colocación
     def _ready(self):
@@ -258,11 +309,12 @@ class BilateralSession:
         from .report_en import json_to_english
         return json_to_english(result_json(self.result, extra))
 
-    def map_png(self, which: str = "bilateral") -> bytes:
+    def map_png(self, which: str = "bilateral", lang: str = "en") -> bytes:
+        """Mapa en PNG. Las exportaciones van en inglés; la vista de la interfaz, en su idioma."""
         if self.result is None:
             raise BilateralError("Ejecute primero la simulación.")
         from .pressure_maps import render_map
-        return render_map(self.result, which, lang="en")
+        return render_map(self.result, which, lang="es" if lang == "es" else "en")
 
     def export_package(self) -> bytes:
         """ZIP con todo alineado: STL limpios (pie y postura), en carga, CSV, PNG, JSON y marcos."""
@@ -292,6 +344,7 @@ class BilateralSession:
             "processed": {s: self.process_reports.get(s) for s in SIDES},
             "placed": bool(self.placements),
             "simulated": self.result is not None,
+            "side_check": getattr(self, "_side_check", {}),
         }
 
 

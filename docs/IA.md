@@ -54,6 +54,31 @@ resultado. La geometría y la física las calcula siempre el código; la IA solo
 **dentro de límites fijos** (los valores fuera de rango se recortan y los parámetros desconocidos se
 ignoran). Si un cambio empeora claramente la cobertura medida, se deshace.
 
+### Nota por ronda, mejor resultado y seguimiento en directo
+
+- En cada ronda la IA pone una **nota de 0 a 10** al resultado (10 = listo para fabricar sin tocar
+  nada; 8 = detalles menores; 5 = problemas claros) y **subnotas** por aspecto: en el corte, talón,
+  arco, antepié, dedos, paredes, contorno, superficie y limpieza; en la presión, reparto, talón,
+  mediopié, antepié, dedos, picos y simetría. En el corte, la nota que se muestra combina la de la
+  IA (70 %) con la cobertura medida por el programa (30 %).
+- La IA recibe las notas de sus rondas anteriores, para que sean coherentes entre sí.
+- **Se guarda el mejor estado.** Si la IA da el resultado por bueno, se queda ese. Si se agotan las
+  rondas, o se detiene la revisión, sin que lo haya aprobado, se recupera la ronda de **mejor
+  nota**, no la última (un cambio que empeora ya no se arrastra hasta el final).
+- **Corte más limpio.** La IA juzga la superficie **ya suavizada** (la que se fabricará) y puede
+  ajustar también el suavizado (nivel, tamaño de las irregularidades, protección del detalle,
+  desviación máxima) para quitar los puntos y texturas del TrueDepth sin perder forma.
+- **En directo.** Mientras trabaja, la zona central muestra la imagen que está mirando la IA, la nota
+  de cada ronda con su evolución, las subnotas, el diagnóstico y los cambios que propone. *Detener y
+  quedarme con el mejor* la para entre rondas y continúa con la ronda de mejor nota. El historial
+  con las notas queda en el panel *Revisión por IA*.
+- El diagnóstico se escribe en el idioma de la interfaz (español o inglés).
+
+Por dentro, cada proceso largo es un trabajo en segundo plano (`app/jobs.py`): la interfaz lo
+arranca (`/api/job/auto`, `/api/job/ai_cut`, `/api/bi/job/process`, `/api/bi/job/simulate`,
+`/api/bi/job/ai_cut`, `/api/bi/job/ai_pressure`) y consulta cada segundo `/api/jobs/{id}?since=n`;
+`/api/jobs/{id}/cancel` pide detenerlo. Las rutas síncronas anteriores siguen disponibles.
+
 ### Qué ve la IA
 
 - **Corte**: una imagen con cuatro vistas (escaneo desde el suelo con lo conservado en color;

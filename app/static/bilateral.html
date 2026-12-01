@@ -6,6 +6,7 @@
 <title>Simulación bilateral · AxonTech</title>
 <link rel="icon" type="image/png" href="/static/axontech_icon.png">
 <link rel="stylesheet" href="/static/style.css">
+<script src="/static/i18n.js"></script>
 <link rel="stylesheet" href="/static/bilateral.css">
 </head>
 <body>
@@ -53,7 +54,7 @@
     </div>
     <div class="row">
       <button class="btn small" id="sample">Ejemplo sintético (pareja)</button>
-      <button class="btn small" id="swap" title="Si los archivos están cruzados">Intercambiar pies</button>
+      <button class="btn small" id="swap" title="Intercambia los escaneos izquierdo y derecho conservando la limpieza ya hecha">Intercambiar pies</button>
     </div>
   </section>
 
@@ -62,6 +63,7 @@
     <button class="btn wide" id="process" disabled>Procesar ambos escaneos</button>
     <div class="hint">Mismo procesamiento que la aplicación de un pie (segmentación, contorno, suavizado, sólido y validación), por separado para cada pie.</div>
     <div id="proc"></div>
+    <div class="hint">¿Ha cargado un pie en el campo del otro? «Intercambiar pies» los cambia en cualquier momento sin reprocesar: se conservan la limpieza, la revisión por IA y, si ya había simulación, se rehace al momento.</div>
   </section>
 
   <section>
@@ -128,6 +130,7 @@
     <div class="param"><span>Sin IA (solo pruebas)</span><input type="checkbox" id="ai-off"></div>
     <button class="btn small" id="ai-config">Cambiar clave o modelo</button>
     <div class="hint">La IA forma parte del proceso: al <b>procesar</b>, revisa el corte de cada pie y reajusta los parámetros hasta darlo por bueno; al <b>simular</b>, revisa el mapa de presión y reajusta el modelo. La geometría y la física las calcula siempre el programa.</div>
+    <div class="hint">Se sigue en directo: en cada ronda se ve lo que mira la IA y la nota que le pone (0–10). Si se agotan las rondas o la detiene, se queda con la ronda de mejor nota.</div>
     <button class="btn wide" id="ai-cut" disabled>Repetir la revisión del corte</button>
     <button class="btn wide" id="ai-pressure" disabled>Repetir la revisión de la presión</button>
     <div id="ai-log"></div>

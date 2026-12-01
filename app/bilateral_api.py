@@ -23,7 +23,7 @@ from core.mesh_io import stl_bytes
 from core.pipeline import PipelineError
 
 
-def make_routes(static_dir, workspace, json_response, body_json):
+def make_routes(static_dir, workspace, json_response, body_json, jobs=None):
     session = BilateralSession(workspace)
     lock = threading.Lock()
 
@@ -64,7 +64,8 @@ def make_routes(static_dir, workspace, json_response, body_json):
 
     async def swap(request: Request):
         res, err = await run(session.swap)
-        return err or json_response(with_state({}))
+        return err or json_response({"report": res, "full": session.report(), "state": session.state(),
+                                     "placement": session.placement_report()})
 
     def _client(body):
         """La IA forma parte del proceso salvo que se pida expresamente «sin IA»."""
@@ -125,7 +126,8 @@ def make_routes(static_dir, workspace, json_response, body_json):
         which = request.path_params["which"]
         if which not in ("bilateral",) + SIDES:
             return json_response({"error": "Mapa desconocido."}, 404)
-        res, err = await run(session.map_png, which)
+        lang = "en" if request.query_params.get("download") else request.query_params.get("lang", "en")
+        res, err = await run(session.map_png, which, lang)
         if err:
             return err
         headers = {"Cache-Control": "no-store"}
@@ -208,7 +210,70 @@ def make_routes(static_dir, workspace, json_response, body_json):
         res, err = await run(do)
         return err or json_response(with_state(res))
 
-    return [
+    # ---------------------------------------------------------------- trabajos en directo
+    def _job(kind, fn):
+        async def start(request: Request):
+            body = await body_json(request)
+            job = jobs.start(kind, lambda j: fn(j, body), lock)
+            return json_response({"job": job.id})
+        return start
+
+    def _stop(job):
+        return lambda: job.cancel_requested
+
+    def job_process(job, body):
+        res = session.process(body.get("params"), _client(body), int(body.get("rounds", 6)), emit=job.emit,
+                              should_stop=_stop(job), lang=body.get("lang", "es"))
+        return with_state(res)
+
+    def job_simulate(job, body):
+        client = _client(body)
+        job.emit({"type": "stage", "label": "", "text": "simulación bilateral"})
+        rep = session.simulate(body.get("sim"), body.get("stance"))
+        if client is not None:
+            from core.ai_tuner import tune_pressure
+            ia = tune_pressure(session, client, rounds=int(body.get("rounds", 6)), sim=body.get("sim"),
+                               emit=job.emit, should_stop=_stop(job), lang=body.get("lang", "es"))
+            rep = {**session.report(), "ia": ia}
+        return with_state(rep)
+
+    def job_ai_cut(job, body):
+        from core.ai_tuner import tune_cut
+        client = ai_client.ClaudeClient(model=body.get("model") or None)
+        out = {}
+        for s in SIDES:
+            p = session.pipes[s]
+            if p.work is None:
+                raise BilateralError(f"Falta el escaneo del pie {s}.")
+            if "recortado" not in p.stages:
+                p.analyze()
+                p.autotune_cut()
+            out[s] = tune_cut(p, client, rounds=int(body.get("rounds", 3)), emit=job.emit, should_stop=_stop(job),
+                              label=s, lang=body.get("lang", "es"))
+            v = out[s]["validacion"]
+            session.process_reports[s] = {**session.process_reports.get(s, {}), "file": p.name,
+                                          "valid": bool(v["valid"]),
+                                          "failed_checks": [c["name"] for c in v["checks"] if not c["ok"]]}
+        session.reset_results()
+        session._side_check = session._safe_side_check()
+        return with_state(out)
+
+    def job_ai_pressure(job, body):
+        from core.ai_tuner import tune_pressure
+        client = ai_client.ClaudeClient(model=body.get("model") or None)
+        out = tune_pressure(session, client, rounds=int(body.get("rounds", 3)), sim=body.get("sim"),
+                            stance=body.get("stance"), emit=job.emit, should_stop=_stop(job),
+                            lang=body.get("lang", "es"))
+        return with_state({"ia": out, **session.report()})
+
+    job_routes = [] if jobs is None else [
+        Route("/api/bi/job/process", _job("bi_process", job_process), methods=["POST"]),
+        Route("/api/bi/job/simulate", _job("bi_simulate", job_simulate), methods=["POST"]),
+        Route("/api/bi/job/ai_cut", _job("bi_ai_cut", job_ai_cut), methods=["POST"]),
+        Route("/api/bi/job/ai_pressure", _job("bi_ai_pressure", job_ai_pressure), methods=["POST"]),
+    ]
+
+    return job_routes + [
         Route("/bilateral", page),
         Route("/api/bi/ai/cut", ai_cut, methods=["POST"]),
         Route("/api/bi/ai/pressure", ai_pressure, methods=["POST"]),
