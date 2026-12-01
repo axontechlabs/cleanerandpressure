@@ -453,6 +453,49 @@ def _free_distance(xy: np.ndarray, out: np.ndarray, skip: int = 6, chunk: int = 
     return free
 
 
+def _outward_safe(xy: np.ndarray, out: np.ndarray, orient: float, min_dot: float = 0.25) -> np.ndarray:
+    """Asegura que cada dirección hacia fuera salga de verdad hacia fuera de sus dos tramos de borde.
+
+    La dirección suavizada a lo largo del contorno puede quedar casi paralela al borde en una
+    esquina muy cerrada (la punta de un dedo, una muesca): la pared se plegaría vista desde el
+    suelo y el sólido se autointersectaría. Ahí se usa la bisectriz de las normales de los dos tramos.
+    """
+    seg = np.roll(xy, -1, axis=0) - xy
+    seg /= np.maximum(np.linalg.norm(seg, axis=1, keepdims=True), 1e-9)
+    n_next = np.stack([seg[:, 1], -seg[:, 0]], axis=1) * orient       # normal del tramo i → i+1
+    n_prev = np.roll(n_next, 1, axis=0)                                # normal del tramo i-1 → i
+    bad = (np.einsum("ij,ij->i", out, n_next) < min_dot) | (np.einsum("ij,ij->i", out, n_prev) < min_dot)
+    if bad.any():
+        bis = n_prev + n_next
+        bis /= np.maximum(np.linalg.norm(bis, axis=1, keepdims=True), 1e-9)
+        out = out.copy()
+        out[bad] = bis[bad]
+    return out
+
+
+def _crossing_distance(xy: np.ndarray, out: np.ndarray, reach: int = 8) -> np.ndarray:
+    """Distancia a la que la dirección hacia fuera de una columna cruza la de una vecina cercana.
+
+    En los rincones cóncavos del contorno (muescas pequeñas en la punta de los dedos) las columnas
+    convergen: si la pared sale más allá del cruce, se pliega vista desde el suelo y el sólido se
+    autointersecta. Se devuelve el 80 % de la distancia al primer cruce (∞ si no convergen).
+    """
+    n = len(xy)
+    cap = np.full(n, np.inf)
+    for k in range(1, min(reach, n // 2) + 1):
+        for sgn in (1, -1):
+            q, e = np.roll(xy, -sgn * k, axis=0), np.roll(out, -sgn * k, axis=0)
+            w = q - xy
+            den = out[:, 0] * (-e[:, 1]) - out[:, 1] * (-e[:, 0])
+            ok = np.abs(den) > 1e-9
+            den = np.where(ok, den, 1.0)
+            t = (w[:, 0] * (-e[:, 1]) - w[:, 1] * (-e[:, 0])) / den
+            u = (out[:, 0] * w[:, 1] - out[:, 1] * w[:, 0]) / den
+            hit = ok & (t > 0) & (u > 0)
+            cap = np.where(hit, np.minimum(cap, 0.8 * t), cap)
+    return cap
+
+
 def build_walls(plantar: Mesh, scan: Mesh, frame_d: dict, targets: dict, wall_min: float = 2.0,
                 n_rows: int = 10, reach: float = 25.0, level_step: float = 0.5, planes=None) -> dict:
     """Pared de la plantilla como una franja de columnas a lo largo del borde de la planta.
@@ -497,6 +540,7 @@ def build_walls(plantar: Mesh, scan: Mesh, frame_d: dict, targets: dict, wall_mi
     out = np.stack([tang[:, 1], -tang[:, 0]], axis=1) * (1.0 if area2 > 0 else -1.0)
     out = ndimage.gaussian_filter1d(out, 3.0, axis=0, mode="wrap")
     out /= np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-9)
+    out = _outward_safe(xy, out, 1.0 if area2 > 0 else -1.0)
     # altura de la línea de recorte en cada columna
     H = np.maximum(trim_height(xy, frame, targets), h0 + wall_min)
     H = ndimage.gaussian_filter1d(H, 6.0, mode="wrap")
@@ -546,11 +590,14 @@ def build_walls(plantar: Mesh, scan: Mesh, frame_d: dict, targets: dict, wall_mi
     D[:, 0] = 0.0
     # en las muescas del contorno (entre dedos) la pared de un lado no puede invadir la del otro:
     # cada columna sale como mucho un 45 % del hueco libre que tiene delante
-    cap = 0.45 * _free_distance(xy, out)
+    cap = np.minimum(0.45 * _free_distance(xy, out), _crossing_distance(xy, out))
     cap = ndimage.minimum_filter1d(cap, 5, mode="wrap")
-    cap = np.maximum(cap, 0.25)
+    cap = np.maximum(cap, 0.05)
     for k in range(1, K + 1):
-        D[:, k] = np.minimum(np.maximum(D[:, k], D[:, k - 1] + 0.02), np.maximum(cap, D[:, k - 1] + 0.02))
+        D[:, k] = np.maximum(D[:, k], D[:, k - 1] + 0.02)
+    # donde no cabe, la columna entera se escala (sigue subiendo hacia fuera, sin plegarse ni quedar vertical)
+    over = D[:, -1] > cap
+    D[over] *= (cap[over] / D[over, -1])[:, None]
     # tramos del borde que vienen de un plano de corte: sin pared (se desvanece suavemente a los lados)
     wgt = np.ones(n)
     if planes:

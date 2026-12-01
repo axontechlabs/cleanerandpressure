@@ -140,3 +140,26 @@ def test_grade_penalises_interpolated_toe_surface():
     assert cut_grade(9.0, 1.0, 0.0) == pytest.approx(9.3)
     assert cut_grade(9.0, 1.0, 40.0) == pytest.approx(8.3)
     assert cut_grade(9.0, 1.0, 400.0) == pytest.approx(7.8)
+
+
+def test_wall_never_folds_at_sharp_contour_corners():
+    """Regresión (pie izquierdo real): en una esquina muy cerrada del contorno de los dedos, la dirección
+    suavizada hacia fuera quedaba casi paralela al borde, la pared se plegaba vista desde el suelo y el
+    sólido se autointersectaba. Ahora cada dirección sale hacia fuera de sus dos tramos de borde."""
+    from core.insole import _outward_safe
+    # contorno antihorario con una punta muy cerrada (como la punta de un dedo pequeño)
+    t = np.linspace(0, 2 * np.pi, 400, endpoint=False)
+    xy = np.stack([40 * np.cos(t), 20 * np.sin(t)], 1)
+    xy[195:205] += np.stack([np.zeros(10), np.r_[np.linspace(0, 6, 5), np.linspace(6, 0, 5)]], 1)
+    seg = np.roll(xy, -1, 0) - xy
+    seg /= np.linalg.norm(seg, axis=1, keepdims=True)
+    tang = np.roll(xy, -3, 0) - np.roll(xy, 3, 0)
+    tang /= np.linalg.norm(tang, axis=1, keepdims=True)
+    out = np.stack([tang[:, 1], -tang[:, 0]], 1)
+    from scipy import ndimage as nd
+    out = nd.gaussian_filter1d(out, 3.0, axis=0, mode="wrap")
+    out /= np.linalg.norm(out, axis=1, keepdims=True)
+    safe = _outward_safe(xy, out, 1.0)
+    n_next = np.stack([seg[:, 1], -seg[:, 0]], 1)
+    n_prev = np.roll(n_next, 1, 0)
+    assert (np.einsum("ij,ij->i", safe, n_next) > 0).all() and (np.einsum("ij,ij->i", safe, n_prev) > 0).all()
