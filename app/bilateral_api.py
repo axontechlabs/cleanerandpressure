@@ -1,6 +1,7 @@
 """API del modo bilateral (dos pies). Independiente de la sesión de un pie de ``server.py``."""
 from __future__ import annotations
 
+import json
 import threading
 import traceback
 
@@ -14,6 +15,7 @@ from core import synthetic
 from core import ai_client
 from core.ai_client import AIError
 from core.bilateral import SIDES, BilateralError
+from core.frames import FRAMES
 
 EN_NAME = {"izquierdo": "left", "derecho": "right", "bilateral": "bilateral", "ambos": "both"}
 from core.bilateral_session import BilateralSession
@@ -134,16 +136,30 @@ def make_routes(static_dir, workspace, json_response, body_json):
     async def export(request: Request):
         what = request.path_params["what"]
         fmt = request.query_params.get("fmt", "stl")
-        if what in SIDES:
+        frame = request.query_params.get("frame", "foot")
+        if what in SIDES or what == "clean_stance":
             if fmt not in ("stl", "obj", "ply"):
                 return json_response({"error": "Formato no admitido."}, 400)
-            res, err = await run(session.export_stl, what, fmt)
-            fname, mt = f"foot_{EN_NAME[what]}_clean.{fmt}", "application/octet-stream"
+            if what == "clean_stance":
+                res, err = await run(session.export_clean_stance, fmt)
+                fname = f"feet_clean_stance_frame.{fmt}"
+            else:
+                if frame not in FRAMES:
+                    return json_response({"error": "Marco no admitido: foot, stance o scan."}, 400)
+                res, err = await run(session.export_stl, what, fmt, frame)
+                fname = f"foot_{EN_NAME[what]}_clean_{frame}_frame.{fmt}"
+            mt = "application/octet-stream"
+        elif what == "package":
+            res, err = await run(session.export_package)
+            fname, mt = "axontech_bilateral_package.zip", "application/zip"
+        elif what == "frames":
+            res, err = await run(lambda: json.dumps(session.frames_report(), indent=1).encode())
+            fname, mt = "coordinate_frames.json", "application/json"
         elif what.startswith("loaded_") and what[7:] in SIDES + ("ambos",):
             if fmt not in ("stl", "obj", "ply"):
                 return json_response({"error": "Formato no admitido."}, 400)
             res, err = await run(session.export_loaded, what[7:], fmt)
-            fname, mt = f"loaded_foot_{EN_NAME[what[7:]]}.{fmt}", "application/octet-stream"
+            fname, mt = f"loaded_foot_{EN_NAME[what[7:]]}_stance_frame.{fmt}", "application/octet-stream"
         elif what == "csv":
             res, err = await run(session.export_csv)
             fname, mt = "bilateral_pressures.csv", "text/csv"

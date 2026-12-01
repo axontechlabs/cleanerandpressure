@@ -3,29 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Simulación bilateral · Procesador de mallas plantares</title>
+<title>Simulación bilateral · AxonTech</title>
+<link rel="icon" type="image/png" href="/static/axontech_icon.png">
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/bilateral.css">
 </head>
 <body>
 <!-- Conexión con Claude (IA): se muestra siempre al abrir el programa (app/static/ai_gate.js) -->
-<style>
-  #ai-gate { position: fixed; inset: 0; background: rgba(5,8,12,.78); display: flex; align-items: center; justify-content: center; z-index: 10000; }
-  #ai-gate .card { width: min(480px, 92vw); background: #1d2128; color: #e6e9ee; border: 1px solid #343b47; border-radius: 10px; padding: 18px 20px; box-shadow: 0 10px 40px rgba(0,0,0,.5); font: 13px/1.4 system-ui, -apple-system, sans-serif; }
-  #ai-gate h3 { margin: 0 0 6px; font-size: 17px; }
-  #ai-gate p { color: #98a2b3; margin: 6px 0 10px; font-size: 12.5px; }
-  #ai-gate label { display: block; margin: 10px 0 4px; font-size: 12px; color: #98a2b3; }
-  #ai-gate input[type=password], #ai-gate select { width: 100%; box-sizing: border-box; padding: 8px; background: #252a33; color: #e6e9ee; border: 1px solid #343b47; border-radius: 6px; font: inherit; }
-  #ai-gate .chk { display: flex; gap: 6px; align-items: center; color: #e6e9ee; }
-  #ai-gate .okmsg { color: #3fb26b; } #ai-gate .warnmsg { color: #e3b341; }
-  #ai-gate-err { color: #f0635a; font-size: 12px; min-height: 1.2em; margin-top: 10px; white-space: pre-wrap; }
-  #ai-gate .row2 { display: flex; gap: 8px; justify-content: space-between; margin-top: 14px; }
-  #ai-gate button { border-radius: 6px; padding: 8px 12px; font: inherit; cursor: pointer; border: 1px solid #343b47; background: #252a33; color: #e6e9ee; }
-  #ai-gate #ai-gate-ok { background: #3d8bfd; border-color: #3d8bfd; color: #fff; font-weight: 600; }
-  #ai-badge { padding: 3px 10px; border-radius: 10px; background: #252a33; color: #98a2b3; cursor: pointer; border: 1px solid #343b47; font: inherit; font-size: 12px; white-space: nowrap; }
-  #ai-badge.ok { color: #08130c; background: #3fb26b; border-color: #3fb26b; }
-  #ai-badge.warn { color: #1a1403; background: #e3b341; border-color: #e3b341; }
-</style>
 <div id="ai-gate">
   <div class="card" role="dialog" aria-modal="true" aria-labelledby="ai-gate-title">
     <h3 id="ai-gate-title">Conectar con Claude (IA)</h3>
@@ -46,7 +30,8 @@
 </div>
 <script src="/static/ai_gate.js"></script>
 <header>
-  <h1>Simulación bilateral · bipedestación estática</h1>
+  <a class="brand" href="/" title="AxonTech"><img src="/static/axontech_logo.png" alt="AxonTech"></a>
+  <h1>Simulación bilateral</h1>
   <a class="btn" href="/">← Limpieza de un pie</a>
   <button type="button" id="ai-badge" class="warn">IA sin conectar · pulse aquí</button>
   <span id="status" class="idle">Cargue los escaneos de los dos pies</span>
@@ -55,7 +40,7 @@
 <main>
 <aside id="left">
   <section>
-    <h2>1 · Escaneos</h2>
+    <h2><span class="n">1</span>Escaneos</h2>
     <div class="foot-row">
       <b class="tag left">I</b>
       <label class="btn">STL pie izquierdo…<input type="file" id="file-izquierdo" accept=".stl" hidden></label>
@@ -73,14 +58,14 @@
   </section>
 
   <section>
-    <h2>2 · Limpieza de cada pie</h2>
+    <h2><span class="n">2</span>Limpieza de cada pie</h2>
     <button class="btn wide" id="process" disabled>Procesar ambos escaneos</button>
     <div class="hint">Mismo procesamiento que la aplicación de un pie (segmentación, contorno, suavizado, sólido y validación), por separado para cada pie.</div>
     <div id="proc"></div>
   </section>
 
   <section>
-    <h2>3 · Persona</h2>
+    <h2><span class="n">3</span>Persona</h2>
     <div class="param"><span>Peso corporal</span><input type="number" id="mass" value="70" min="5" max="400" step="0.5"><small>kg</small></div>
     <div class="param"><span>Estatura (opcional)</span><input type="number" id="height_cm" placeholder="—" min="80" max="230" step="1"><small>cm</small></div>
     <div class="param"><span>Modo de equilibrio</span>
@@ -102,7 +87,7 @@
   </section>
 
   <section>
-    <h2>4 · Postura</h2>
+    <h2><span class="n">4</span>Postura</h2>
     <div class="param"><span>Separación entre talones</span><input type="number" id="heel_separation" placeholder="auto" step="5" min="60" max="600"><small>mm</small></div>
     <div class="param"><span>Apertura pie izquierdo</span><input type="number" id="toe_out_left" value="7" step="1" min="-30" max="45"><small>°</small></div>
     <div class="param"><span>Apertura pie derecho</span><input type="number" id="toe_out_right" value="7" step="1" min="-30" max="45"><small>°</small></div>
@@ -133,18 +118,18 @@
   </section>
 
   <section>
-    <button class="btn wide primary" id="simulate" disabled>▶ Simular bipedestación bilateral</button>
+    <button class="btn wide primary" id="simulate" disabled>Simular bipedestación bilateral</button>
   </section>
 
   <section>
-    <h2>5 · Revisión por IA (Claude)</h2>
+    <h2><span class="n">5</span>Revisión por IA (Claude)</h2>
     <div class="hint" id="ai-state">…</div>
     <div class="param"><span>Rondas máximas</span><input type="number" id="ai-rounds" value="6" min="1" max="10" step="1"></div>
     <div class="param"><span>Sin IA (solo pruebas)</span><input type="checkbox" id="ai-off"></div>
     <button class="btn small" id="ai-config">Cambiar clave o modelo</button>
     <div class="hint">La IA forma parte del proceso: al <b>procesar</b>, revisa el corte de cada pie y reajusta los parámetros hasta darlo por bueno; al <b>simular</b>, revisa el mapa de presión y reajusta el modelo. La geometría y la física las calcula siempre el programa.</div>
-    <button class="btn wide" id="ai-cut" disabled>🤖 Repetir la revisión del corte</button>
-    <button class="btn wide" id="ai-pressure" disabled>🤖 Repetir la revisión de la presión</button>
+    <button class="btn wide" id="ai-cut" disabled>Repetir la revisión del corte</button>
+    <button class="btn wide" id="ai-pressure" disabled>Repetir la revisión de la presión</button>
     <div id="ai-log"></div>
   </section>
 </aside>
@@ -174,19 +159,40 @@
 <aside id="right">
   <section>
     <h2>Exportación</h2>
+    <a class="btn wide primary off" id="ex-package">Paquete alineado (ZIP)</a>
+    <div class="hint">STL limpios, mapas PNG, CSV y JSON en los mismos ejes y en milímetros, con un README de marcos. Es lo que hay que subir a la base de datos o enviar a diseño.</div>
     <div class="exports">
-      <a class="btn small" id="ex-izquierdo">STL limpio · izquierdo</a>
-      <a class="btn small" id="ex-derecho">STL limpio · derecho</a>
+      <div class="label">STL limpio de cada pie</div>
+      <div class="frame-pick"><span>Marco</span>
+        <select id="ex-frame" title="Sistema de coordenadas de los STL limpios">
+          <option value="foot">Pie (= x_local_mm, y_local_mm del CSV)</option>
+          <option value="stance">Postura (= x_mm, y_mm del CSV y PNG)</option>
+          <option value="scan">Escáner original (solo trazabilidad)</option>
+        </select></div>
+      <div class="pair">
+        <a class="btn small" id="ex-izquierdo">Izquierdo</a>
+        <a class="btn small" id="ex-derecho">Derecho</a>
+      </div>
+      <a class="btn small" id="ex-clean-stance">Ambos pies en postura (un STL)</a>
+      <div class="label">Mapas de presión</div>
       <a class="btn small" id="ex-png-bilateral">Mapa bilateral (PNG)</a>
-      <a class="btn small" id="ex-png-izquierdo">Mapa izquierdo (PNG)</a>
-      <a class="btn small" id="ex-png-derecho">Mapa derecho (PNG)</a>
-      <a class="btn small" id="ex-csv">Presiones (CSV)</a>
-      <a class="btn small" id="ex-json">Resultados (JSON)</a>
-      <a class="btn small" id="ex-loaded-izquierdo">STL en carga · izquierdo</a>
-      <a class="btn small" id="ex-loaded-derecho">STL en carga · derecho</a>
-      <a class="btn small" id="ex-loaded-ambos">STL en carga · ambos</a>
+      <div class="pair">
+        <a class="btn small" id="ex-png-izquierdo">Izquierdo (PNG)</a>
+        <a class="btn small" id="ex-png-derecho">Derecho (PNG)</a>
+      </div>
+      <div class="pair">
+        <a class="btn small" id="ex-csv">Presiones (CSV)</a>
+        <a class="btn small" id="ex-json">Resultados (JSON)</a>
+      </div>
+      <a class="btn small" id="ex-frames">Marcos y matrices (JSON)</a>
+      <div class="label">Pie en carga (marco de postura)</div>
+      <div class="pair">
+        <a class="btn small" id="ex-loaded-izquierdo">Izquierdo</a>
+        <a class="btn small" id="ex-loaded-derecho">Derecho</a>
+      </div>
+      <a class="btn small" id="ex-loaded-ambos">Ambos</a>
     </div>
-    <div class="hint">Los archivos de resultados (mapas, CSV, JSON y STL) se exportan en inglés. «En carga»: pie expandido y aplastado al pisar, según la simulación.</div>
+    <div class="frames-key"><b>Ejes comunes:</b> milímetros, vista superior, +X a la derecha de la persona, +Y del talón a los dedos, +Z hacia arriba; el suelo es Z = 0. <b>Pie:</b> origen en el centro del talón. <b>Postura:</b> origen entre los dos talones. Los archivos se exportan en inglés.</div>
   </section>
   <section><h2>Informe</h2><div id="report"><div class="hint">Sin resultados todavía.</div></div></section>
 </aside>

@@ -137,14 +137,19 @@ function refreshButtons() {
   $('#simulate').disabled = !valid;
   $('#ai-cut').disabled = !both;
   $('#ai-pressure').disabled = !valid;
+  const frame = $('#ex-frame').value;
   for (const s of SIDES) {
     $(`#name-${s}`).textContent = files[s] || '—';
     const a = $(`#ex-${s}`);
     const ok = processed[s] && processed[s].valid;
     a.classList.toggle('off', !ok);
-    a.href = ok ? `/api/bi/export/${s}?fmt=stl` : '#';
+    a.href = ok ? `/api/bi/export/${s}?fmt=stl&frame=${frame}` : '#';
+  }
+  for (const [id, path] of [['#ex-clean-stance', '/api/bi/export/clean_stance?fmt=stl'], ['#ex-frames', '/api/bi/export/frames']]) {
+    $(id).classList.toggle('off', !valid); $(id).href = valid ? path : '#';
   }
   const sim = !!st.simulated;
+  $('#ex-package').classList.toggle('off', !sim); $('#ex-package').href = sim ? '/api/bi/export/package' : '#';
   for (const w of ['bilateral', ...SIDES]) {
     const a = $(`#ex-png-${w}`); a.classList.toggle('off', !sim); a.href = sim ? `/api/bi/map/${w}.png?download=1` : '#';
   }
@@ -170,8 +175,12 @@ function renderProcessing() {
     }
     if (r.failed_checks && r.failed_checks.length) h += `<div class="hint">Falla: ${r.failed_checks.join(', ')}</div>`;
     for (const w of (r.warnings || []).slice(0, 3)) h += `<div class="msg warn">${w}</div>`;
-    h += `<div class="row"><a class="btn small" href="/api/bi/export/${s}?fmt=stl">STL</a>`
-      + `<a class="btn small" href="/api/bi/export/${s}?fmt=obj">OBJ</a><a class="btn small" href="/api/bi/export/${s}?fmt=ply">PLY</a></div></div>`;
+    if (r.valid) {
+      const q = `frame=${$('#ex-frame').value}`;
+      h += `<div class="row"><a class="btn small" href="/api/bi/export/${s}?fmt=stl&${q}">STL</a>`
+        + `<a class="btn small" href="/api/bi/export/${s}?fmt=obj&${q}">OBJ</a><a class="btn small" href="/api/bi/export/${s}?fmt=ply&${q}">PLY</a></div>`;
+    }
+    h += '</div>';
   }
   $('#proc').innerHTML = h;
 }
@@ -334,12 +343,12 @@ async function loadMeshes() {
     const v = new Float32Array(buf, 12, nv * 3);
     const f = new Uint32Array(buf, 12 + nv * 12, nf * 3);
     S.meshes[s] = { nsole };
-    S.viewer.setMesh(s, v, f, { color: s === 'izquierdo' ? [0.55, 0.62, 0.82] : [0.82, 0.6, 0.55] });
+    S.viewer.setMesh(s, v, f, { color: s === 'izquierdo' ? [0.55, 0.55, 0.55] : [0.0, 0.72, 0.435] });
   }
   // suelo común
   const g = 400;
   const gv = new Float32Array([-g, -g / 2, -0.3, g, -g / 2, -0.3, g, g * 1.5, -0.3, -g, g * 1.5, -0.3]);
-  S.viewer.setMesh('suelo', gv, new Uint32Array([0, 1, 2, 0, 2, 3]), { color: [0.18, 0.2, 0.24], alpha: 0.85 });
+  S.viewer.setMesh('suelo', gv, new Uint32Array([0, 1, 2, 0, 2, 3]), { color: [0.2, 0.2, 0.2], alpha: 0.85 });
   setView('persp');
 }
 
@@ -428,6 +437,7 @@ function wire() {
   });
   // la conexión con la IA la gestiona /static/ai_gate.js (independiente de este archivo)
   $('#split').addEventListener('input', updateSplit);
+  $('#ex-frame').addEventListener('change', () => { renderProcessing(); refreshButtons(); });
   $('#mode').addEventListener('change', () => {
     const com = val('#mode', '') === 'centro_masas';
     $('#com-box').hidden = !com; $('#split-box').hidden = com;

@@ -371,5 +371,11 @@ def test_bilateral_web_api(pair):
         assert len(fp) == head[2] and fp.max() > 0
         assert call("/api/bi/map/bilateral.png")[:4] == b"\x89PNG"
         assert call("/api/bi/export/csv").startswith(b"side,")
+        # exportación alineada: marcos de pie / postura / escáner, ambos pies, matrices y paquete ZIP
+        for fr in ("foot", "stance", "scan"):
+            assert len(call(f"/api/bi/export/izquierdo?fmt=stl&frame={fr}")) > 1000
+        assert len(call("/api/bi/export/clean_stance?fmt=stl")) > 1000
+        assert json.loads(call("/api/bi/export/frames"))["units"] == "mm"
+        assert call("/api/bi/export/package")[:2] == b"PK"
     finally:
         server.should_exit = True

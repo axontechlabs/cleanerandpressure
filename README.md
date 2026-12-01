@@ -16,7 +16,8 @@ y simula la bipedestación estática sobre ambos a la vez, con un mapa de presi�
 estilo de la baropodometría (ver [docs/BILATERAL.md](docs/BILATERAL.md)).
 
 - **Procesamiento**: Python + NumPy + SciPy (sin librerías compiladas propias ni licencias copyleft).
-- **Interfaz**: servidor local Starlette/Uvicorn + visor 3D WebGL2 propio (sin CDN, funciona sin conexión).
+- **Interfaz**: servidor local Starlette/Uvicorn + visor 3D WebGL2 propio (sin CDN, funciona sin conexión),
+  con el sistema de diseño de AxonTech (fondo negro, tarjetas sólidas, verde #00B86F, Helvetica).
 - **Entrada**: STL binario o ASCII. **Salida**: STL, OBJ o PLY.
 
 > Estado: validado con escaneos **sintéticos** de verdad-terreno conocida (8 escenarios de defectos).
@@ -189,7 +190,11 @@ Botón **Modo bilateral (dos pies) →** en la cabecera, o directamente `http://
    - da a cada dedo la sección redondeada y la falange proximal algo levantada que los escaneos
      (dedos juntos, calcetín) no muestran, con un pulpejo blando y poco reparto lateral: cada dedo
      aparece como una mancha separada, como en una plataforma de presión, y no como una franja.
-6. Exportación: dos STL limpios, tres PNG, CSV de presiones y JSON de resultados.
+6. Exportación: **paquete alineado (ZIP)** con los dos STL limpios, tres PNG, CSV de presiones,
+   JSON de resultados y las matrices de los marcos. Todo en milímetros y en los mismos ejes: los
+   STL en el marco de cada pie coinciden con `x_local_mm`/`y_local_mm` del CSV, y los de postura
+   con `x_mm`/`y_mm` y con los PNG (ver [Marcos de coordenadas](docs/BILATERAL.md#marcos-de-coordenadas-stl-csv-y-png-alineados)).
+   Para STL antiguos exportados en el marco del escáner: `scripts/align_existing.py`.
 
 Sin interfaz:
 
@@ -275,10 +280,12 @@ core/                   núcleo geométrico (NumPy/SciPy)
   pipeline.py           orquestación por etapas
   bilateral.py          modo bilateral: geometría de cada pie, colocación y simulación de contacto
   bilateral_session.py  modo bilateral: dos limpiezas independientes + simulación conjunta
-  pressure_maps.py      mapas de presión en PNG
+  pressure_maps.py      mapas de presión en PNG (escala 1:1, barra de 50 mm, píxel ↔ mm en metadatos)
+  frames.py             marcos de coordenadas comunes (pie, postura, escáner) y matrices 4×4
+  align.py              alineación a posteriori de STL antiguos con su CSV (registro rígido)
   synthetic.py          escaneos sintéticos con verdad-terreno
-tests/test_processing.py, tests/test_bilateral.py, tests/test_insole_ai.py
-scripts/                generación de ejemplos, tabla de escenarios y comparativa de suavizado
+tests/test_processing.py, tests/test_bilateral.py, tests/test_insole_ai.py, tests/test_frames.py
+scripts/                ejemplos, tabla de escenarios, comparativa de suavizado y align_existing.py
 samples/                dos escaneos sintéticos de ejemplo
 docs/                   investigación técnica, parámetros, modo bilateral, plantilla e IA
 cli.py                  uso sin interfaz (un pie)
