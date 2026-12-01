@@ -49,6 +49,9 @@ class SmoothParams:
     curvature_preservation: float = 0.5  # 0..1
     arch_protection: float = 0.7         # 0..1
     noise_floor: float = 0.03            # mm: rugosidad por debajo de la cual apenas se interviene
+    # --- zona de los dedos (modo plantilla): fiel al escaneo, sin alisar las comisuras
+    toe_fidelity: float = 1.0            # 0..1: 1 = en los dedos solo se quita el grano del sensor
+    toe_grain: float = 1.2               # mm: en los dedos solo se elimina el detalle menor que esto
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "SmoothParams":
@@ -200,12 +203,76 @@ def _curvature(coef: np.ndarray, radius: float, nb: _Neighborhood):
     return 0.5 * (k1 + k2), np.maximum(np.abs(k1), np.abs(k2))
 
 
-def smooth_surface(mesh: Mesh, params: SmoothParams | None = None) -> dict:
-    """Suaviza una superficie tipo campo de alturas con el método indicado en los parámetros."""
+def smooth_surface(mesh: Mesh, params: SmoothParams | None = None, toe_weight: np.ndarray | None = None) -> dict:
+    """Suaviza una superficie tipo campo de alturas con el método indicado en los parámetros.
+
+    ``toe_weight`` (0..1 por vértice) marca la zona de los dedos. Ahí la superficie se mantiene fiel
+    al escaneo: solo se quita el grano del sensor (detalle menor que ``toe_grain``, con pesos
+    robustos frente a puntos aislados) y no se alisan las comisuras ni el relieve de cada dedo; no se
+    añade ni se rellena nada. La transición con el resto de la planta es gradual.
+    """
     p = params or SmoothParams()
-    if p.method == "local":
-        return adaptive_smooth(mesh, p)
-    return multiscale_smooth(mesh, p)
+    res = adaptive_smooth(mesh, p) if p.method == "local" else multiscale_smooth(mesh, p)
+    if toe_weight is not None and p.toe_fidelity > 0 and np.any(np.asarray(toe_weight) > 0):
+        res = _toe_fidelity(mesh, res, np.clip(np.asarray(toe_weight, float), 0.0, 1.0), p)
+    return res
+
+
+def isolated_spikes(sp: "PlateSpline", z: np.ndarray, k: float = 6.0) -> np.ndarray:
+    """Puntos sueltos del sensor: laplaciano > k·σ y al menos 2,5 veces el de cualquier vecino."""
+    A = sp.graph.astype(np.float64).tolil()
+    A.setdiag(0)
+    A = A.tocsr()
+    A.eliminate_zeros()
+    deg = np.asarray(A.sum(axis=1)).ravel()
+    lap = np.abs(z - (A @ z) / np.maximum(deg, 1.0))
+    s = 1.4826 * float(np.median(lap)) + 1e-12
+    nmax = np.asarray(A.multiply(lap[None, :]).max(axis=1).todense()).ravel()
+    return (lap > k * s) & (lap >= 2.5 * nmax)
+
+
+def toe_relief(sp: "PlateSpline", z: np.ndarray, scale: float = 10.0) -> np.ndarray:
+    """Relieve local (comisuras, pulpejos): la superficie menos su versión de paso bajo a ``scale`` mm."""
+    return z - sp.solve(z, scale)
+
+
+def _toe_fidelity(mesh: Mesh, res: dict, phi: np.ndarray, p: SmoothParams) -> dict:
+    z0 = mesh.vertices[:, 2].astype(float)
+    z_s = res["mesh"].vertices[:, 2].astype(float)
+    sp = PlateSpline(mesh)
+    grain = max(float(p.toe_grain), 0.3)
+    # Sin pesos robustos: un surco estrecho y hondo (la comisura) se parece a un "valor atípico" y un
+    # ajuste robusto lo aplanaría. Solo se descartan los picos AISLADOS del sensor: vértices que se
+    # salen mucho de sus vecinos y mucho más que cualquiera de ellos (una comisura es una línea de
+    # vértices parecidos, no un punto suelto).
+    spikes = isolated_spikes(sp, z0)
+    zt = sp.solve(z0, grain, np.where(spikes, 0.02, 1.0)) if spikes.any() else sp.solve(z0, grain)
+    w = float(np.clip(p.toe_fidelity, 0.0, 1.0)) * phi
+    z = (1.0 - w) * z_s + w * zt
+    out = Mesh(res["mesh"].vertices.copy(), res["mesh"].faces.copy())
+    out.vertices[:, 2] = z
+    zone = phi > 0.5
+    info = res["info"]
+    if zone.any():
+        rel0, rel1 = toe_relief(sp, zt)[zone], toe_relief(sp, z)[zone]
+        ret = float(np.sqrt(np.mean(rel1 ** 2)) / max(np.sqrt(np.mean(rel0 ** 2)), 1e-9))
+        dev = np.abs(z - zt)[zone]
+        smooth_ret = float(np.sqrt(np.mean(toe_relief(sp, z_s)[zone] ** 2)) / max(np.sqrt(np.mean(rel0 ** 2)), 1e-9))
+        info["dedos"] = {"fidelity": float(p.toe_fidelity), "grain_mm": grain,
+                         "spikes_removed": int((spikes & zone).sum()),
+                         "relief_retained_pct": round(100.0 * ret, 1),
+                         "relief_retained_without_protection_pct": round(100.0 * smooth_ret, 1),
+                         "deviation_p95_mm": float(np.percentile(dev, 95)),
+                         "deviation_from_scan_p95_mm": float(np.percentile(np.abs(z - z0)[zone], 95)),
+                         "zone_vertices": int(zone.sum())}
+        dz = z - z0
+        info["displacement_mean"] = float(np.abs(dz).mean())
+        info["displacement_rms"] = float(np.sqrt((dz ** 2).mean()))
+        info["displacement_max"] = float(np.abs(dz).max())
+    fields = dict(res.get("fields") or {})
+    if "displacement" in fields:
+        fields["displacement"] = z - z0
+    return {**res, "mesh": out, "info": info, "fields": fields}
 
 
 def adaptive_smooth(mesh: Mesh, params: SmoothParams | None = None) -> dict:

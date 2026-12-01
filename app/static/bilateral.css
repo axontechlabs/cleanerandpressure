@@ -27,8 +27,7 @@ table.tissue th:first-child { text-align: left; }
 table.tissue td { padding: 1px 2px; }
 table.tissue input { width: 48px; padding: 2px 6px; }
 .foot-proc { padding: 8px 12px; margin: 8px 0; background: var(--surface); border-radius: 14px; }
-.foot-proc.ok { box-shadow: inset 3px 0 0 var(--brand); }
-.foot-proc.bad { box-shadow: inset 3px 0 0 var(--err); }
+.foot-proc.bad b:first-child { color: var(--err); }
 #report table.cmp td, #report table.cmp th { padding: 3px 3px; font-variant-numeric: tabular-nums; }
 #report table.cmp th { color: var(--muted); font-weight: 500; text-align: right; }
 #report table.cmp th:first-child, #report table.cmp td:first-child { text-align: left; }

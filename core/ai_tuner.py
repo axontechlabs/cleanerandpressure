@@ -59,13 +59,16 @@ SEG_DOC = {
     "wall_max_reach": "mm: distancia máxima en planta de la pared a la planta",
 }
 SMOOTH_LIMITS = {"intensity": (0.3, 1.0), "texture_scale": (8.0, 40.0), "detail_protection": (0.0, 0.9),
-                 "min_scale": (2.0, 8.0), "max_deviation": (0.5, 4.0)}
+                 "min_scale": (2.0, 8.0), "max_deviation": (0.5, 4.0),
+                 "toe_fidelity": (0.85, 1.0), "toe_grain": (0.8, 2.0)}
 SMOOTH_DOC = {
     "intensity": "0–1: nivel de alisado (subir si quedan puntos, granos o textura del escaneo)",
     "texture_scale": "mm: tamaño máximo de las irregularidades a eliminar (subir si quedan ondas o bultos amplios)",
     "detail_protection": "0–1: relieve localizado que se conserva (subir si se pierde forma real: arco, dedos)",
     "min_scale": "mm: todo detalle menor se elimina siempre",
     "max_deviation": "mm: desviación máxima respecto al escaneo (bajar si el alisado se come forma real)",
+    "toe_fidelity": "0,85–1: fidelidad al escaneo en la zona de los dedos (1 = solo se quita el grano del sensor)",
+    "toe_grain": "mm: en los dedos solo se elimina el detalle menor que esto (no subir si se pierden comisuras)",
 }
 CUT_DOC = {
     "contour_close": "mm: radio de cierre del contorno (une grietas entre dedos)",
@@ -83,19 +86,29 @@ dedos) más algo de pared: copa del talón, pestaña medial bajo el arco y pared
 indicada (alturas sobre el suelo). No debe incluir geometría ajena (suelo, cristal, fragmentos, pierna, empeine, \
 capas duplicadas) ni perder anatomía real. Es preferible conservar una zona dudosa a perder planta.
 
-Recibes una imagen con 4 paneles (marco anatómico: talón abajo, dedos arriba; medial a la derecha):
+Recibes una imagen con 5 paneles sobre fondo negro (marco anatómico: talón abajo, dedos arriba; medial a la derecha):
 1) el escaneo visto desde el suelo en gris y lo conservado en color (verde planta, azul pared, amarillo dudoso);
 2) la superficie resultante coloreada por altura sobre el suelo, con relieve sombreado (deja ver escalones, ondas, \
 bultos o dientes en la superficie y en el borde), el contorno y las zonas;
-3) perfil de altura frente a longitud: gris = escaneo, rojo = borde medial del resultado, azul = borde lateral; \
+3) perfil de altura frente a longitud: gris = escaneo, verde = borde medial del resultado, azul = borde lateral; \
 las líneas discontinuas son la línea de recorte objetivo;
-4) cortes transversales en talón, arco, antepié y dedos (gris = escaneo, color = resultado).
+4) cortes transversales en talón, arco, antepié y dedos (gris = escaneo, color = resultado);
+5) zoom de la zona de los dedos: el resultado con relieve sombreado y, en línea blanca discontinua, el contorno \
+de lo que el escaneo tiene de planta, para comparar muescas, comisuras y la forma de cada dedo.
 También recibes la cobertura medida por el programa (fracción de lo que el escaneo permite conservar en cada zona, \
 milímetros que faltan por la punta o el talón, altura de pared alcanzada) y los parámetros actuales con sus límites.
 
 El panel 2 muestra la superficie YA SUAVIZADA con los parámetros de suavizado actuales: es la que se \
 fabricará. Los escaneos TrueDepth dejan puntos, granos y texturas: la superficie final debe quedar totalmente \
 lisa SIN perder forma (arco, talón, dedos). Puedes ajustar también el suavizado (smooth).
+
+ZONA DE LOS DEDOS — FIDELIDAD ANTE TODO. En los dedos el resultado debe ser fiel al escaneo: la misma \
+profundidad de las comisuras (los surcos entre dedos), las mismas muescas del contorno entre los dedos y el \
+mismo relieve de cada dedo, aunque el borde quede ondulado. El programa ya no cierra muescas, no rellena huecos \
+(salvo poros de pocos mm²) y no alisa las comisuras en esa zona; la tabla «dedos» dice cuánta superficie se \
+ha interpolado ahí y cuánto relieve se conserva. Un contorno de dedos «redondeado», una comisura rellenada o un \
+dedo «mejorado» son ERRORES, no mejoras: nunca pidas cambios para alisar o redondear los dedos. Valora su \
+fidelidad con la subnota «fidelidad_dedos».
 
 Sé exigente: este corte se usa directamente para fabricar la plantilla, sin revisión humana. Responde "correcto" \
 solo si no queda nada que mejorar (talón entero, arco, los cinco dedos, paredes a la altura objetivo, contorno \
@@ -111,7 +124,7 @@ Responde SOLO con un objeto JSON, sin texto adicional:
 {"veredicto": "correcto" | "ajustar",
  "nota": 0-10,
  "subnotas": {"talon": 0-10, "arco": 0-10, "antepie": 0-10, "dedos": 0-10, "paredes": 0-10, "contorno": 0-10, \
-"superficie": 0-10, "limpieza": 0-10},
+"superficie": 0-10, "limpieza": 0-10, "fidelidad_dedos": 0-10},
  "diagnostico": "frase breve de lo que ves",
  "problemas": ["…"],
  "cambios": {"segment": {"parametro": valor, …}, "cut": {"parametro": valor, …}, "smooth": {"parametro": valor, …}},
@@ -232,15 +245,38 @@ def _subscores(d) -> dict:
     return out
 
 
-def cut_grade(ai_grade, coverage_score) -> float:
-    """Nota combinada 0–10: la de la IA (70 %) y la cobertura medida por el programa (30 %)."""
+def cut_grade(ai_grade, coverage_score, toe_interpolated_mm2: float = 0.0) -> float:
+    """Nota combinada 0–10: la de la IA (70 %) y la cobertura medida por el programa (30 %).
+
+    Se resta hasta 1,5 puntos por superficie interpolada (no medida) en la zona de los dedos.
+    """
     cov = None if coverage_score is None else 10.0 * float(np.clip(coverage_score, 0.0, 1.0))
     if ai_grade is None:
-        return round(cov, 2) if cov is not None else 0.0
-    return round(0.7 * ai_grade + 0.3 * cov, 2) if cov is not None else round(ai_grade, 2)
+        g = cov if cov is not None else 0.0
+    else:
+        g = 0.7 * ai_grade + 0.3 * cov if cov is not None else ai_grade
+    g -= min(1.5, max(float(toe_interpolated_mm2 or 0.0) - 10.0, 0.0) / 30.0)
+    return round(float(np.clip(g, 0.0, 10.0)), 2)
 
 
-def _thumb(png: bytes, width: int = 960) -> str:
+def toe_report(pipe: Pipeline) -> dict:
+    """Lo que el programa mide en la zona de los dedos (para la IA y para el informe)."""
+    out = {}
+    rc = (pipe.reports.get("recortado") or {}).get("dedos") or {}
+    sm = (pipe.reports.get("suavizado") or {}).get("dedos") or {}
+    if rc:
+        out["superficie_interpolada_mm2"] = round(float(rc.get("interpolated_area", 0.0)), 1)
+        out["poros_rellenados_con_escaneo_mm2"] = round(float(rc.get("from_scan_context_area", 0.0)), 1)
+        out["muescas_no_cerradas_mm2"] = round(float(rc.get("invented_area_avoided", 0.0)), 1)
+    if sm:
+        out["relieve_conservado_pct"] = sm.get("relief_retained_pct")
+        out["relieve_que_quedaria_sin_proteccion_pct"] = sm.get("relief_retained_without_protection_pct")
+        out["desviacion_p95_mm"] = round(float(sm.get("deviation_from_scan_p95_mm", 0.0)), 3)
+        out["picos_aislados_quitados"] = sm.get("spikes_removed")
+    return out
+
+
+def _thumb(png: bytes, width: int = 1600) -> str:
     """Miniatura (data URL) de la imagen que ha visto la IA, para mostrarla en directo."""
     try:
         from PIL import Image
@@ -321,8 +357,10 @@ def tune_cut(pipe: Pipeline, client: ClaudeClient, rounds: int = 3, planes=None,
         img = _thumb(png)
         _emit(emit, {"type": "thinking", "stage": "cut", "label": label, "round": r + 1, "rounds": rounds,
                      "image": img})
+        toes = toe_report(pipe)
         text = (f"Escaneo: {pipe.name}. Ronda {r + 1} de {rounds}.\n\n"
                 f"Cobertura medida por el programa:\n{_jdump(cov)}\n\n"
+                f"Zona de los dedos (dedos):\n{_jdump(toes)}\n\n"
                 f"Marco anatómico y línea de recorte objetivo:\n"
                 f"{_jdump({k: v for k, v in pipe.reports['segmentacion']['insole'].items() if k != 'frame'})}\n"
                 f"Altura del arco medida: {pipe.reports['segmentacion']['insole']['frame'].get('arch_height_mm', 0):.1f} mm; "
@@ -338,11 +376,12 @@ def tune_cut(pipe: Pipeline, client: ClaudeClient, rounds: int = 3, planes=None,
         new_cut = {**cut, **_clamp(ch.get("cut") or {}, CUT_LIMITS)}
         new_sm = {**sm, **_clamp(ch.get("smooth") or {}, SMOOTH_LIMITS)}
         ai_grade = _grade(resp.get("nota"))
-        grade = cut_grade(ai_grade, cov.get("score"))
+        grade = cut_grade(ai_grade, cov.get("score"), toes.get("superficie_interpolada_mm2", 0.0))
         entry = {"round": r + 1, "source": "ia", "verdict": resp.get("veredicto"),
                  "diagnosis": resp.get("diagnostico"), "problems": resp.get("problemas") or [],
                  "confidence": resp.get("confianza"), "score_before": cov.get("score"),
                  "grade": grade, "ai_grade": ai_grade, "subscores": _subscores(resp.get("subnotas")),
+                 "toes": toes,
                  "changes": {"segment": {k: v for k, v in new_seg.items() if seg.get(k) != v},
                              "cut": {k: v for k, v in new_cut.items() if cut.get(k) != v},
                              "smooth": {k: v for k, v in new_sm.items() if sm.get(k) != v}}}

@@ -27,7 +27,7 @@ from .orientation import Frame, estimate_frame
 from .segmentation import SegmentationParams, extract, segment_plantar
 from .smoothing import SmoothParams, smooth_surface
 from .surface_remesh import ContourParams, remesh_heightfield
-from .insole import build_walls, coverage_report
+from .insole import build_walls, coverage_report, frame_view, toe_weight
 
 # Reajuste automático del corte de plantilla: límites de cada parámetro.
 TUNE_LIMITS = {
@@ -295,8 +295,12 @@ class Pipeline:
                 mc = plane_clip(mc, pt, nr)
             if mc.n_faces > 0:
                 m = mc
+        toes = None
+        if ins:
+            fv = frame_view(ins["frame"])
+            toes = lambda xy: toe_weight(fv, xy)          # noqa: E731 - zona de los dedos en planta
         try:
-            res = remesh_heightfield(m, ContourParams.from_dict(params), merge_meshes(context))
+            res = remesh_heightfield(m, ContourParams.from_dict(params), merge_meshes(context), toe_weight=toes)
         except ValueError as e:
             raise PipelineError(str(e)) from e
         info = res["info"]
@@ -353,7 +357,9 @@ class Pipeline:
         ins = (self.reports.get("segmentacion") or {}).get("insole")
         if self._plantar is not None and ins:
             # se suaviza la planta (campo de alturas) y se vuelve a levantar la pared sobre su borde
-            res = smooth_surface(self._plantar[0], SmoothParams.from_dict(params))
+            plantar = self._plantar[0]
+            tw = toe_weight(frame_view(ins["frame"]), plantar.vertices[:, :2])
+            res = smooth_surface(plantar, SmoothParams.from_dict(params), toe_weight=tw)
             w = self._walls(res["mesh"], self._wall_scan, ins)
             nw = w["n_wall_vertices"]
             res["mesh"] = w["mesh"]

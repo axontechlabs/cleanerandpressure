@@ -12,6 +12,9 @@ const READY = 9;   // nota a partir de la cual se considera listo (TARGET_GRADE 
 
 function gradeClass(g) { return g === null || g === undefined ? 'g-none' : g >= READY ? 'g-ready' : g >= 7 ? 'g-good' : g >= 5 ? 'g-mid' : 'g-low'; }
 const SIDE_NAME = { izquierdo: 'Pie izquierdo', derecho: 'Pie derecho' };
+const SUB_NAME = { talon: 'Talón', arco: 'Arco', antepie: 'Antepié', dedos: 'Dedos', paredes: 'Paredes', contorno: 'Contorno',
+  superficie: 'Superficie', limpieza: 'Limpieza', fidelidad_dedos: 'Fidelidad dedos', reparto: 'Reparto', mediopie: 'Mediopié',
+  picos: 'Picos', simetria: 'Simetría' };
 const seriesName = (ev) => (ev.stage === 'pressure' ? 'Mapa de presión' : (SIDE_NAME[ev.label] || (ev.label ? `Corte · ${ev.label}` : 'Corte')));
 
 function changesText(ch) {
@@ -32,7 +35,7 @@ function sparkline(points) {
   const xy = points.map((p, i) => [4 + (W - 8) * (n === 1 ? 0.5 : i / (n - 1)), H - 3 - (H - 6) * (Math.max(0, Math.min(10, p.grade ?? 0)) / 10)]);
   const path = xy.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
   const ready = H - 3 - (H - 6) * (READY / 10);
-  return `<svg class="spark" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true">
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
     <line x1="0" x2="${W}" y1="${ready}" y2="${ready}" class="spark-ready"/>
     <path d="${path}" class="spark-line"/>${xy.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.6" class="spark-dot"/>`).join('')}</svg>`;
 }
@@ -61,6 +64,11 @@ class LivePanel {
   image(src) {
     if (!src) return;
     const img = $('.live-img', this.el);
+    img.onload = () => {
+      // vistas del corte (muy anchas): imagen arriba a todo el ancho e información debajo
+      const wide = img.naturalWidth / Math.max(img.naturalHeight, 1) > 1.8;
+      $('.live-body', this.el).classList.toggle('wide', wide);
+    };
     img.src = src; img.classList.add('on'); $('.live-noimg', this.el).style.display = 'none';
   }
 
@@ -98,7 +106,7 @@ class LivePanel {
       this.series.get(name).push({ round: ev.round, grade: ev.grade });
       this.paintSeries();
       const subs = Object.entries(ev.subscores || {}).map(([k, v]) =>
-        `<span class="sub"><i style="width:${Math.max(0, Math.min(10, v)) * 10}%" class="${gradeClass(v)}"></i>${esc(k)} ${num(v, 0)}</span>`).join('');
+        `<span class="sub"><i style="width:${Math.max(0, Math.min(10, v)) * 10}%" class="${gradeClass(v)}"></i>${esc(SUB_NAME[k] || k)} ${num(v, 0)}</span>`).join('');
       const ok = ev.verdict === 'correcto';
       const ch = changesText(ev.changes);
       this.log(`<div class="round-head"><span class="grade ${gradeClass(ev.grade)}">${num(ev.grade)}</span>

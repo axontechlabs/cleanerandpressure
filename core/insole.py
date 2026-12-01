@@ -39,6 +39,9 @@ ZONES = (("talon", "Talón", 0.0, 0.25), ("mediopie", "Mediopié / arco", 0.25, 
          ("antepie", "Antepié", 0.60, 0.80), ("dedos", "Dedos", 0.80, 1.01))
 ZONE_WEIGHTS = {"talon": 0.25, "mediopie": 0.20, "antepie": 0.25, "dedos": 0.30}
 LOAD_POINT = 0.32
+# Zona de los dedos (fracción de la longitud desde el talón): desde el surco metatarsofalángico hasta
+# la punta. Ahí el corte y el suavizado son fieles al escaneo (comisuras, relieve de cada dedo).
+TOE_ZONE = (0.72, 0.80)
 CLIP_MARGIN = 4.0      # mm: la pared se selecciona algo por encima de la línea y se recorta exacta
 
 
@@ -247,6 +250,12 @@ def grow_walls(mesh: Mesh, keep: np.ndarray, forced_remove: np.ndarray, p, grid_
 
 
 # ============================================================================ cobertura
+def toe_weight(frame, xy: np.ndarray) -> np.ndarray:
+    """Peso 0..1 de la zona de los dedos en cada punto (transición suave en el surco)."""
+    a, b = TOE_ZONE
+    return _smoothstep((frame.sn(np.asarray(xy, float)) - a) / (b - a))
+
+
 def _zone_of(sn: np.ndarray) -> np.ndarray:
     z = np.full(sn.shape, -1)
     for k, (_, _, a, b) in enumerate(ZONES):
@@ -415,6 +424,35 @@ def _slice_points(mesh: Mesh, hv: np.ndarray, level: float) -> np.ndarray:
     return np.concatenate(pts) if pts else np.zeros((0, 2))
 
 
+def _free_distance(xy: np.ndarray, out: np.ndarray, skip: int = 6, chunk: int = 400) -> np.ndarray:
+    """Distancia libre hacia fuera desde cada punto del borde hasta otro tramo del propio borde.
+
+    Grande en casi todo el contorno; pequeña dentro de las muescas (entre los dedos), donde el borde
+    de enfrente está a pocos milímetros.
+    """
+    n = len(xy)
+    a = xy
+    b = np.roll(xy, -1, axis=0)
+    e = b - a
+    free = np.full(n, np.inf)
+    idx = np.arange(n)
+    for s0 in range(0, n, chunk):
+        i = idx[s0:s0 + chunk]
+        p, d = xy[i][:, None, :], out[i][:, None, :]
+        w = a[None, :, :] - p
+        den = d[..., 0] * e[None, :, 1] - d[..., 1] * e[None, :, 0]
+        ok = np.abs(den) > 1e-12
+        den = np.where(ok, den, 1.0)
+        t = (w[..., 0] * e[None, :, 1] - w[..., 1] * e[None, :, 0]) / den
+        u = (w[..., 0] * d[..., 1] - w[..., 1] * d[..., 0]) / den
+        hit = ok & (t > 1e-6) & (u >= 0.0) & (u <= 1.0)
+        gap = np.abs(((idx[None, :] - i[:, None]) + n // 2) % n - n // 2)
+        hit &= gap > skip
+        tt = np.where(hit, t, np.inf)
+        free[i] = tt.min(axis=1)
+    return free
+
+
 def build_walls(plantar: Mesh, scan: Mesh, frame_d: dict, targets: dict, wall_min: float = 2.0,
                 n_rows: int = 10, reach: float = 25.0, level_step: float = 0.5, planes=None) -> dict:
     """Pared de la plantilla como una franja de columnas a lo largo del borde de la planta.
@@ -506,8 +544,13 @@ def build_walls(plantar: Mesh, scan: Mesh, frame_d: dict, targets: dict, wall_mi
     # sin voladizos: vista desde el suelo, la pared solo puede ir hacia fuera al subir (si no, la
     # superficie dejaría de ser un campo de alturas y el sólido se autointersecaría)
     D[:, 0] = 0.0
+    # en las muescas del contorno (entre dedos) la pared de un lado no puede invadir la del otro:
+    # cada columna sale como mucho un 45 % del hueco libre que tiene delante
+    cap = 0.45 * _free_distance(xy, out)
+    cap = ndimage.minimum_filter1d(cap, 5, mode="wrap")
+    cap = np.maximum(cap, 0.25)
     for k in range(1, K + 1):
-        D[:, k] = np.maximum(D[:, k], D[:, k - 1] + 0.02)
+        D[:, k] = np.minimum(np.maximum(D[:, k], D[:, k - 1] + 0.02), np.maximum(cap, D[:, k - 1] + 0.02))
     # tramos del borde que vienen de un plano de corte: sin pared (se desvanece suavemente a los lados)
     wgt = np.ones(n)
     if planes:

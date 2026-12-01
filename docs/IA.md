@@ -46,6 +46,36 @@ la plantilla queda limpio (un campo de alturas en rejilla daba escalones y dient
 paredes casi verticales). La pared nunca forma voladizos vista desde el suelo. Para la simulación de presión las paredes no cuentan
 (solo las caras a menos de 65° del eje plantar), porque no tocan el suelo.
 
+### Zona de los dedos: fiel al escaneo
+
+En los dedos (desde el surco metatarsofalángico, al 72–80 % de la longitud, hasta la punta) el
+programa **no inventa ni redondea nada**; el objetivo es que la plantilla reproduzca la forma real
+de cada dedo y lo hondas que son sus comisuras:
+
+- **Contorno**: no se cierran las muescas entre dedos ni se redondea el perfil (solo se quitan los
+  escalones de celda, σ 0,8 mm). El borde nunca crece más de una celda sobre lo que hay escaneado.
+- **Huecos**: solo se rellenan poros de pocos mm² del sensor, y con la **superficie real del
+  escaneo** que la segmentación dejó fuera por pendiente (las paredes casi verticales de las
+  comisuras), no con una interpolación. Lo que se interpola de verdad se mide y se informa.
+- **Capas**: en las paredes de las comisuras no se toma la «capa exterior» (que rellenaría el fondo
+  del surco), sino la media.
+- **Suavizado**: en los dedos solo se quita el grano del sensor (detalle menor de `toe_grain`,
+  1,2 mm) y los **picos aislados** (un vértice que se sale mucho de sus vecinos y mucho más que
+  cualquiera de ellos). No se usan pesos robustos, porque una comisura estrecha y honda se parecería
+  a un «valor atípico» y se aplanaría. La transición con el resto de la planta es gradual.
+  `toe_fidelity` (0,85–1) regula cuánto manda esto sobre el suavizado general.
+- **Pared**: dentro de una muesca, la pared de cada lado sale como mucho un 45 % del hueco libre,
+  para que no invada la del otro lado (el sólido sigue sin autointersecciones).
+
+Medido en escaneos sintéticos con comisuras de 8 y 24 mm de profundidad y ruido de sensor
+(`tests/test_toes.py`): tras el corte y el suavizado se conserva más del 90 % de la profundidad de
+cada comisura (mediana), sin superficie añadida donde el escaneo no tiene nada. Antes, el suavizado
+general dejaba menos del 50 %. El informe del recorte y el del suavizado incluyen un apartado
+`dedos` con la superficie interpolada, los poros rellenados con el escaneo, el relieve conservado y
+la desviación respecto al escaneo. La IA los recibe, ve un zoom de los dedos con el contorno del
+escaneo superpuesto y pone una subnota de **fidelidad de los dedos**; la nota combinada se penaliza
+si en los dedos hay superficie interpolada.
+
 ## 2. Revisión por IA (Claude)
 
 La IA hace lo que haría un técnico mirando la pantalla: ve el corte (o el mapa de presión), dice si
@@ -68,7 +98,9 @@ ignoran). Si un cambio empeora claramente la cobertura medida, se deshace.
 - **Corte más limpio.** La IA juzga la superficie **ya suavizada** (la que se fabricará) y puede
   ajustar también el suavizado (nivel, tamaño de las irregularidades, protección del detalle,
   desviación máxima) para quitar los puntos y texturas del TrueDepth sin perder forma.
-- **En directo.** Mientras trabaja, la zona central muestra la imagen que está mirando la IA, la nota
+- **En directo.** Mientras trabaja, la zona central muestra la imagen que está mirando la IA (las
+  vistas del corte, alargadas, van arriba a todo el ancho y la información debajo; el mapa de
+  presión, a la izquierda), la nota
   de cada ronda con su evolución, las subnotas, el diagnóstico y los cambios que propone. *Detener y
   quedarme con el mejor* la para entre rondas y continúa con la ronda de mejor nota. El historial
   con las notas queda en el panel *Revisión por IA*.
@@ -81,9 +113,10 @@ arranca (`/api/job/auto`, `/api/job/ai_cut`, `/api/bi/job/process`, `/api/bi/job
 
 ### Qué ve la IA
 
-- **Corte**: una imagen con cuatro vistas (escaneo desde el suelo con lo conservado en color;
-  superficie resultante coloreada por altura; perfil medial/lateral con la línea de recorte
-  objetivo; cortes transversales en talón, arco, antepié y dedos), la cobertura medida y la tabla de
+- **Corte**: una imagen sobre fondo negro con cinco vistas (escaneo desde el suelo con lo conservado
+  en color; superficie resultante coloreada por altura; perfil medial/lateral con la línea de
+  recorte objetivo; cortes transversales en talón, arco, antepié y dedos; zoom de los dedos con el
+  contorno del escaneo superpuesto), la cobertura medida y la tabla de
   parámetros con sus límites. La misma imagen se puede ver en la interfaz («Ver las vistas que
   analiza la IA») o guardar con `cli.py --vistas vistas.png`.
 - **Presión**: el mapa bilateral, el reparto por regiones y por dedo, los avisos del modelo y los

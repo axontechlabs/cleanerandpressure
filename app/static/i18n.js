@@ -135,7 +135,9 @@
       'Tick several stages to overlay them. “Back” discards later stages.', 'Volver': 'Back',
     'Original (limpio)': 'Original (clean)', 'Recortado / contorno': 'Trimmed / contour',
     // ---- revisión por IA en directo
-    'Revisión por IA en directo': 'Live AI review', 'Detener y quedarme con el mejor': 'Stop and keep the best',
+    'Revisión por IA en directo': 'Live AI review', 'Fidelidad dedos': 'Toe fidelity', 'Paredes': 'Walls', 'Contorno': 'Contour',
+    'Superficie': 'Surface', 'Limpieza': 'Cleanliness', 'Reparto': 'Split', 'Picos': 'Peaks', 'Simetría': 'Symmetry', 'Arco': 'Arch',
+    'Dedos: resultado (relieve) y contorno del escaneo': 'Toes: result (relief) and scan outline', 'Detener y quedarme con el mejor': 'Stop and keep the best',
     'Deteniendo… se conserva el mejor resultado': 'Stopping… the best result is kept', 'Lo que está viendo la IA': 'What the AI is looking at',
     'Esperando a la IA…': 'Waiting for the AI…', 'La IA está mirando la ronda': 'The AI is looking at round',
     'Nota': 'Grade', 'nota IA': 'AI grade', 'Se recupera la ronda': 'Restoring round', 'con nota': 'with grade',
