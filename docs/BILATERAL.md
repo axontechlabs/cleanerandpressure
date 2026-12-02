@@ -509,3 +509,6 @@ Los archivos de resultados se exportan en inglés: mapas PNG, CSV (`side`, `pres
 `bilateral_results.json`, `loaded_foot_left_stance_frame.stl`…). La interfaz sigue en castellano. Los textos que
 no cubren las tablas de traducción (`core/report_en.py`) se traducen con Claude si la IA está
 conectada.
+
+**Vista 3D.** La presión se pinta en cada vértice de la planta (interpolada del campo de 1 mm) y el
+borde de la zona de contacto se funde alrededor del umbral: sale continuo, sin dientes de celda.

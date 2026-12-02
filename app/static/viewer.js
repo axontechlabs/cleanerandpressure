@@ -153,6 +153,23 @@ export class Viewer {
   }
 
   // colores por cara: colorOf(f) -> [r,g,b] 0..255 ; rango opcional de caras [f0, f1)
+  // color por vértice de cada cara (la GPU lo interpola dentro de la cara): bordes continuos
+  paintCorners(name, colorOfCorner, f0 = 0, f1 = null) {
+    const m = this.meshes.get(name); if (!m) return;
+    if (f1 === null) f1 = m.nF;
+    const c = m.colors;
+    for (let f = f0; f < f1; f++) {
+      for (let k = 0; k < 3; k++) {
+        const rgb = colorOfCorner(f, k);
+        c[f * 9 + k * 3] = rgb[0]; c[f * 9 + k * 3 + 1] = rgb[1]; c[f * 9 + k * 3 + 2] = rgb[2];
+      }
+    }
+    const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, m.col);
+    gl.bufferSubData(gl.ARRAY_BUFFER, f0 * 9, c.subarray(f0 * 9, f1 * 9));
+    this.requestRender();
+  }
+
   paintFaces(name, colorOf, f0 = 0, f1 = null) {
     const m = this.meshes.get(name); if (!m) return;
     if (f1 === null) f1 = m.nF;

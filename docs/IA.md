@@ -64,15 +64,23 @@ de cada dedo y lo hondas que son sus comisuras:
   cualquiera de ellos). No se usan pesos robustos, porque una comisura estrecha y honda se parecería
   a un «valor atípico» y se aplanaría. La transición con el resto de la planta es gradual.
   `toe_fidelity` (0,85–1) regula cuánto manda esto sobre el suavizado general.
+- **Fiel a los puntos medidos, no a los triángulos.** La superficie se ciñe a los vértices del
+  escaneo (lo que midió el sensor) y entre ellos se interpola de forma suave, en lugar de copiar las
+  caras planas que los unen. En un escaneo de baja resolución (aristas de 5–9 mm) copiar esas caras
+  daba un aspecto facetado («low poly») que no es anatomía; en un escaneo denso no cambia nada,
+  porque casi todo son puntos medidos. El informe da la separación entre puntos del escaneo, la parte
+  de la superficie que queda entre puntos y la desviación en los puntos medidos (P95 < 0,1 mm).
 - **Pared**: dentro de una muesca, la pared de cada lado sale como mucho un 45 % del hueco libre,
-  para que no invada la del otro lado (el sólido sigue sin autointersecciones).
+  para que no invada la del otro lado, y en las esquinas muy cerradas sale siempre hacia fuera de
+  sus dos tramos de borde (el sólido sigue sin autointersecciones).
 
 Medido en escaneos sintéticos con comisuras de 8 y 24 mm de profundidad y ruido de sensor
 (`tests/test_toes.py`): tras el corte y el suavizado se conserva más del 90 % de la profundidad de
 cada comisura (mediana), sin superficie añadida donde el escaneo no tiene nada. Antes, el suavizado
 general dejaba menos del 50 %. El informe del recorte y el del suavizado incluyen un apartado
 `dedos` con la superficie interpolada, los poros rellenados con el escaneo, el relieve conservado y
-la desviación respecto al escaneo. La IA los recibe, ve un zoom de los dedos con el contorno del
+la desviación respecto al escaneo. La IA los recibe (sabe que en un escaneo grueso las facetas
+son un defecto de superficie y que se corrige con `toe_grain`, nunca redondeando ni rellenando), ve un zoom de los dedos con el contorno del
 escaneo superpuesto y pone una subnota de **fidelidad de los dedos**; la nota combinada se penaliza
 si en los dedos hay superficie interpolada.
 

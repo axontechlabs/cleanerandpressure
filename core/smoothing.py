@@ -203,18 +203,24 @@ def _curvature(coef: np.ndarray, radius: float, nb: _Neighborhood):
     return 0.5 * (k1 + k2), np.maximum(np.abs(k1), np.abs(k2))
 
 
-def smooth_surface(mesh: Mesh, params: SmoothParams | None = None, toe_weight: np.ndarray | None = None) -> dict:
+def smooth_surface(mesh: Mesh, params: SmoothParams | None = None, toe_weight: np.ndarray | None = None,
+                   measured_xy: np.ndarray | None = None) -> dict:
     """Suaviza una superficie tipo campo de alturas con el método indicado en los parámetros.
 
     ``toe_weight`` (0..1 por vértice) marca la zona de los dedos. Ahí la superficie se mantiene fiel
     al escaneo: solo se quita el grano del sensor (detalle menor que ``toe_grain``, con pesos
     robustos frente a puntos aislados) y no se alisan las comisuras ni el relieve de cada dedo; no se
     añade ni se rellena nada. La transición con el resto de la planta es gradual.
+
+    ``measured_xy`` son las posiciones en planta de los vértices del escaneo (los puntos medidos).
+    En los dedos la superficie se ciñe a esos puntos y, entre ellos, se interpola de forma suave en
+    lugar de copiar los triángulos planos del escaneo: en un escaneo de baja resolución (aristas de
+    5–9 mm) esos triángulos dan un aspecto facetado («low poly») que no es anatomía.
     """
     p = params or SmoothParams()
     res = adaptive_smooth(mesh, p) if p.method == "local" else multiscale_smooth(mesh, p)
     if toe_weight is not None and p.toe_fidelity > 0 and np.any(np.asarray(toe_weight) > 0):
-        res = _toe_fidelity(mesh, res, np.clip(np.asarray(toe_weight, float), 0.0, 1.0), p)
+        res = _toe_fidelity(mesh, res, np.clip(np.asarray(toe_weight, float), 0.0, 1.0), p, measured_xy)
     return res
 
 
@@ -236,17 +242,32 @@ def toe_relief(sp: "PlateSpline", z: np.ndarray, scale: float = 10.0) -> np.ndar
     return z - sp.solve(z, scale)
 
 
-def _toe_fidelity(mesh: Mesh, res: dict, phi: np.ndarray, p: SmoothParams) -> dict:
+def measured_weight(node_xy: np.ndarray, measured_xy: np.ndarray | None, sigma: float = 0.5,
+                    floor: float = 1e-4) -> tuple[np.ndarray, np.ndarray]:
+    """Peso de dato de cada nodo según su distancia en planta al punto medido más cercano.
+
+    Cerca de un vértice del escaneo el valor es una medida (peso 1); en mitad de un triángulo grande
+    es solo una interpolación lineal (peso bajo): ahí manda la suavidad, no la faceta.
+    """
+    if measured_xy is None or len(measured_xy) == 0:
+        return np.ones(len(node_xy)), np.zeros(len(node_xy))
+    from scipy.spatial import cKDTree
+    d, _ = cKDTree(np.asarray(measured_xy, float)).query(np.asarray(node_xy, float))
+    return np.maximum(np.exp(-(d / sigma) ** 2), floor), d
+
+
+def _toe_fidelity(mesh: Mesh, res: dict, phi: np.ndarray, p: SmoothParams, measured_xy=None) -> dict:
     z0 = mesh.vertices[:, 2].astype(float)
     z_s = res["mesh"].vertices[:, 2].astype(float)
     sp = PlateSpline(mesh)
     grain = max(float(p.toe_grain), 0.3)
+    wm, dist = measured_weight(mesh.vertices[:, :2], measured_xy)
     # Sin pesos robustos: un surco estrecho y hondo (la comisura) se parece a un "valor atípico" y un
     # ajuste robusto lo aplanaría. Solo se descartan los picos AISLADOS del sensor: vértices que se
     # salen mucho de sus vecinos y mucho más que cualquiera de ellos (una comisura es una línea de
     # vértices parecidos, no un punto suelto).
-    spikes = isolated_spikes(sp, z0)
-    zt = sp.solve(z0, grain, np.where(spikes, 0.02, 1.0)) if spikes.any() else sp.solve(z0, grain)
+    spikes = isolated_spikes(sp, z0) & (wm > 0.5)        # solo puntos medidos (no aristas de faceta)
+    zt = sp.solve(z0, grain, wm * np.where(spikes, 0.02, 1.0))
     w = float(np.clip(p.toe_fidelity, 0.0, 1.0)) * phi
     z = (1.0 - w) * z_s + w * zt
     out = Mesh(res["mesh"].vertices.copy(), res["mesh"].faces.copy())
@@ -260,6 +281,10 @@ def _toe_fidelity(mesh: Mesh, res: dict, phi: np.ndarray, p: SmoothParams) -> di
         smooth_ret = float(np.sqrt(np.mean(toe_relief(sp, z_s)[zone] ** 2)) / max(np.sqrt(np.mean(rel0 ** 2)), 1e-9))
         info["dedos"] = {"fidelity": float(p.toe_fidelity), "grain_mm": grain,
                          "spikes_removed": int((spikes & zone).sum()),
+                         "scan_point_spacing_mm": round(float(2.0 * np.median(dist[zone])), 2),
+                         "between_scan_points_pct": round(100.0 * float(np.mean(wm[zone] < 0.5)), 1),
+                         "deviation_at_scan_points_p95_mm": round(float(np.percentile(np.abs(z - z0)[zone & (wm > 0.5)], 95))
+                                                                  if (zone & (wm > 0.5)).any() else 0.0, 3),
                          "relief_retained_pct": round(100.0 * ret, 1),
                          "relief_retained_without_protection_pct": round(100.0 * smooth_ret, 1),
                          "deviation_p95_mm": float(np.percentile(dev, 95)),

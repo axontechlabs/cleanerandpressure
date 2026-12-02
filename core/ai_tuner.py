@@ -68,7 +68,8 @@ SMOOTH_DOC = {
     "min_scale": "mm: todo detalle menor se elimina siempre",
     "max_deviation": "mm: desviación máxima respecto al escaneo (bajar si el alisado se come forma real)",
     "toe_fidelity": "0,85–1: fidelidad al escaneo en la zona de los dedos (1 = solo se quita el grano del sensor)",
-    "toe_grain": "mm: en los dedos solo se elimina el detalle menor que esto (no subir si se pierden comisuras)",
+    "toe_grain": "mm: en los dedos solo se elimina el detalle menor que esto; subir si se ven facetas, "
+                 "no subir si se pierden comisuras",
 }
 CUT_DOC = {
     "contour_close": "mm: radio de cierre del contorno (une grietas entre dedos)",
@@ -109,6 +110,13 @@ mismo relieve de cada dedo, aunque el borde quede ondulado. El programa ya no ci
 ha interpolado ahí y cuánto relieve se conserva. Un contorno de dedos «redondeado», una comisura rellenada o un \
 dedo «mejorado» son ERRORES, no mejoras: nunca pidas cambios para alisar o redondear los dedos. Valora su \
 fidelidad con la subnota «fidelidad_dedos».
+
+FIEL A LOS PUNTOS MEDIDOS, NO A LOS TRIÁNGULOS. Fidelidad es pasar por los puntos que midió el escáner, no copiar \
+las caras planas que los unen. Si el escaneo es de baja resolución («separacion_puntos_escaneo_mm» de 3 mm o más), \
+sus triángulos dan un aspecto facetado («low poly»: caras planas, aristas marcadas, contorno poligonal) que NO es \
+anatomía. El programa ya ciñe la superficie a los puntos medidos y la interpola de forma suave entre ellos. Si \
+aun así ves facetas en el panel 2 o en el 5, es un defecto de SUPERFICIE: bájale la subnota «superficie» y corrígelo \
+subiendo «toe_grain» (hasta 2 mm) sin perder las comisuras; no lo arregles redondeando el contorno ni rellenando.
 
 Sé exigente: este corte se usa directamente para fabricar la plantilla, sin revisión humana. Responde "correcto" \
 solo si no queda nada que mejorar (talón entero, arco, los cinco dedos, paredes a la altura objetivo, contorno \
@@ -273,6 +281,9 @@ def toe_report(pipe: Pipeline) -> dict:
         out["relieve_que_quedaria_sin_proteccion_pct"] = sm.get("relief_retained_without_protection_pct")
         out["desviacion_p95_mm"] = round(float(sm.get("deviation_from_scan_p95_mm", 0.0)), 3)
         out["picos_aislados_quitados"] = sm.get("spikes_removed")
+        out["separacion_puntos_escaneo_mm"] = sm.get("scan_point_spacing_mm")
+        out["superficie_entre_puntos_medidos_pct"] = sm.get("between_scan_points_pct")
+        out["desviacion_en_puntos_medidos_p95_mm"] = sm.get("deviation_at_scan_points_p95_mm")
     return out
 
 

@@ -163,3 +163,49 @@ def test_wall_never_folds_at_sharp_contour_corners():
     n_next = np.stack([seg[:, 1], -seg[:, 0]], 1)
     n_prev = np.roll(n_next, 1, 0)
     assert (np.einsum("ij,ij->i", safe, n_next) > 0).all() and (np.einsum("ij,ij->i", safe, n_prev) > 0).all()
+
+
+def _crease_angles(mesh: Mesh, keep_face: np.ndarray) -> np.ndarray:
+    """Ángulo (grados) entre las normales de cada par de caras vecinas (aristas de faceta = ángulos grandes)."""
+    n, _ = mesh.face_normals()
+    f = mesh.faces
+    e = np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), axis=1)
+    fid = np.tile(np.arange(len(f)), 3)
+    order = np.lexsort((e[:, 1], e[:, 0]))
+    e, fid = e[order], fid[order]
+    same = (e[1:] == e[:-1]).all(axis=1)
+    a, b = fid[:-1][same], fid[1:][same]
+    ok = keep_face[a] & keep_face[b]
+    c = np.clip(np.einsum("ij,ij->i", n[a[ok]], n[b[ok]]), -1, 1)
+    return np.degrees(np.arccos(c))
+
+
+def test_low_resolution_scan_is_not_copied_as_facets():
+    """Escaneo de baja resolución (aristas de ~5 mm, como el pie izquierdo real de prueba): en los dedos la
+    superficie pasa por los puntos medidos pero se interpola suave entre ellos, sin copiar las caras planas
+    (que dan el aspecto «low poly»). Misma malla antes y después (solo cambia la altura): se comparan los
+    pliegues entre caras vecinas en la zona de los dedos."""
+    coarse = S.base_scan(50, 26)
+    p = Pipeline()
+    p.load(stl_bytes(coarse), "baja.stl")
+    p.analyze()
+    p.auto({})
+    assert p.reports["validacion"]["valid"]
+    d = p.reports["suavizado"]["dedos"]
+    assert d["scan_point_spacing_mm"] > 3.0 and d["between_scan_points_pct"] > 50
+    assert d["deviation_at_scan_points_p95_mm"] < 0.1                 # pasa por los puntos medidos
+    fr = frame_view(p.reports["segmentacion"]["insole"]["frame"])
+    before = p._plantar[0]
+    after = _plantar_part(p, "suavizado")
+    assert after.n_faces == before.n_faces
+    f = before.faces
+    e = np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), axis=1)
+    u, c = np.unique(e, axis=0, return_counts=True)
+    near_border = np.zeros(before.n_vertices, bool)
+    near_border[u[c == 1].ravel()] = True
+    for _ in range(3):                                                   # tres anillos desde el borde
+        near_border[f[near_border[f].any(axis=1)].ravel()] = True
+    keep = (fr.sn(before.centroids[:, :2]) >= 0.82) & ~near_border[f].any(axis=1)
+    a0, a1 = _crease_angles(before, keep), _crease_angles(after, keep)
+    for q in (95, 99):
+        assert np.percentile(a1, q) < 0.75 * np.percentile(a0, q), (q, np.percentile(a0, q), np.percentile(a1, q))

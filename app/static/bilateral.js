@@ -377,11 +377,19 @@ async function paintPressure() {
   const vmax = niceMax(S.report.global.peak_kPa), thr = S.report.params.contact_threshold;
   for (const s of SIDES) {
     const m = S.viewer.meshes.get(s); if (!m) continue;
-    const r = await fetch(`/api/bi/facepressure/${s}`);
+    const r = await fetch(`/api/bi/facepressure/${s}?corners=1`);
     if (!r.ok) continue;
     const p = new Float32Array(await r.arrayBuffer());
     const n = S.meshes[s].nsole;
-    S.viewer.paintFaces(s, (f) => (f < n ? (p[f] > thr ? thermal(p[f] / vmax) : [20, 20, 24]) : [150, 155, 165]));
+    const dark = [20, 20, 24], wall = [150, 155, 165];
+    // presión en cada vértice; el borde del contacto se funde en una franja estrecha alrededor del umbral
+    S.viewer.paintCorners(s, (f, k) => {
+      if (f >= n) return wall;
+      const v = p[f * 3 + k], t = Math.max(0, Math.min(1, (v - 0.6 * thr) / (0.8 * thr || 1)));
+      if (t <= 0) return dark;
+      const c = thermal(v / vmax);
+      return [dark[0] + (c[0] - dark[0]) * t, dark[1] + (c[1] - dark[1]) * t, dark[2] + (c[2] - dark[2]) * t];
+    });
     m.useVC = true;
   }
   S.viewer.requestRender();

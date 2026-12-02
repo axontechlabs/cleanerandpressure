@@ -216,12 +216,12 @@ class BilateralSession:
         r["placement"] = self.placement_report()
         return r
 
-    def face_pressures(self, side: str) -> np.ndarray:
+    def face_pressures(self, side: str, corners: bool = False) -> np.ndarray:
         if self.result is None:
             raise BilateralError("Ejecute primero la simulación.")
         m, n = self.positioned(side)
         sole = Mesh(m.vertices, m.faces[:n])
-        return face_pressure(self.result, sole, side)
+        return face_pressure(self.result, sole, side, corners)
 
     # ------------------------------------------------------------------ exportación
     def _check_clean(self, side: str):

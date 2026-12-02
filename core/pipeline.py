@@ -359,7 +359,9 @@ class Pipeline:
             # se suaviza la planta (campo de alturas) y se vuelve a levantar la pared sobre su borde
             plantar = self._plantar[0]
             tw = toe_weight(frame_view(ins["frame"]), plantar.vertices[:, :2])
-            res = smooth_surface(plantar, SmoothParams.from_dict(params), toe_weight=tw)
+            seg = self.stages.get("segmentado")
+            mxy = seg.vertices[np.unique(seg.faces)][:, :2] if seg is not None and seg.n_faces else None
+            res = smooth_surface(plantar, SmoothParams.from_dict(params), toe_weight=tw, measured_xy=mxy)
             w = self._walls(res["mesh"], self._wall_scan, ins)
             nw = w["n_wall_vertices"]
             res["mesh"] = w["mesh"]

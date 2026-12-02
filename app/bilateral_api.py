@@ -119,7 +119,8 @@ def make_routes(static_dir, workspace, json_response, body_json, jobs=None):
 
     async def face_pressure(request: Request):
         side = request.path_params["side"]
-        res, err = await run(lambda: session.face_pressures(side).astype("<f4").tobytes())
+        corners = bool(request.query_params.get("corners"))
+        res, err = await run(lambda: session.face_pressures(side, corners).astype("<f4").tobytes())
         return err or Response(res, media_type="application/octet-stream", headers={"Cache-Control": "no-store"})
 
     async def png(request: Request):
