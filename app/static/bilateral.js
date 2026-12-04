@@ -128,6 +128,14 @@ function updateSplit() {
 // ------------------------------------------------------------------ estado e interfaz
 function refreshButtons() {
   const st = S.state || {};
+  const toSole = document.getElementById('to-sole');
+  if (toSole) {
+    toSole.classList.toggle('off', !st.simulated);
+    const h = document.getElementById('sole-entry-hint');
+    if (h) h.textContent = st.simulated
+      ? 'Limpieza y mapa de presión listos: entre en el modo suela para generarla (también se puede descargar).'
+      : 'Cuando termine la simulación, la limpieza y el mapa de presión de esta sesión quedan listos para diseñar la suela de cada pie.';
+  }
   const files = st.files || {};
   const both = files.izquierdo && files.derecho;
   const processed = st.processed || {};
@@ -377,6 +385,12 @@ async function upload(side, file) {
 }
 
 function wire() {
+  // la talla habitual se recuerda para el modo suela
+  const ps = document.getElementById('person-size');
+  if (ps) {
+    try { ps.value = localStorage.getItem('axon_sole_size') || ''; } catch (e) { /* sin almacenamiento */ }
+    ps.addEventListener('input', () => { try { localStorage.setItem('axon_sole_size', ps.value); } catch (e) { /* */ } });
+  }
   for (const s of SIDES) $(`#file-${s}`).addEventListener('change', (e) => { if (e.target.files[0]) upload(s, e.target.files[0]); e.target.value = ''; });
   $('#sample').onclick = () => busy('Generando pareja sintética', async () => {
     const d = await api('/api/bi/sample', null); S.state = d.state; S.report = null; S.placement = null;
@@ -400,7 +414,9 @@ function wire() {
     status(w.length ? 'Pies colocados, con avisos (ver informe)' : 'Pies colocados en el suelo común', w.length ? 'warn' : 'ok');
   });
   // al terminar, la limpieza y el mapa de presión dejan todo listo para la suela paramétrica (sole.js)
-  const simulated = (p) => p.then((ok) => { if (ok) window.dispatchEvent(new CustomEvent('bi:simulated')); });
+  const simulated = (p) => p.then((ok) => {
+    if (ok) status('Mapa de presión listo · puede entrar en «modo suela paramétrica» (sección 6)', 'ok');
+  });
   $('#simulate').onclick = () => simulated(busy(chk('#ai-off') ? 'Simulando la bipedestación bilateral' : 'Simulando; la IA revisa y reajusta el mapa de presión (varios minutos)', async () => {
     const d = await api('/api/bi/simulate', { sim: simParams(), stance: stanceParams(), ...aiBody() });
     S.state = d.state; S.report = d.report; S.placement = d.report.placement;

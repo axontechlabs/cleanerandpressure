@@ -204,6 +204,14 @@ def make_routes(static_dir, workspace, json_response, body_json):
                              body.get("foot_source") or "auto")
         return err or json_response(with_state(res))
 
+    async def sole_page(request: Request):
+        from app.server import html_page
+        return html_page(static_dir / "suela.html")
+
+    async def sole_state(request: Request):
+        res, err = await run(session.sole_state)
+        return err or json_response(with_state(res))
+
     async def sole_csv(request: Request):
         data = await request.body()
         res, err = await run(session.load_sole_csv, data)
@@ -225,6 +233,12 @@ def make_routes(static_dir, workspace, json_response, body_json):
     async def sole_export(request: Request):
         side, what = request.path_params["side"], request.path_params["what"]
         fmt = request.query_params.get("fmt", "stl")
+        if what == "zip":
+            if side not in SIDES + ("ambos",):
+                return json_response({"error": "Exportación desconocida."}, 404)
+            res, err = await run(session.export_sole_zip, side)
+            return err or Response(res, media_type="application/zip", headers={
+                "Content-Disposition": f'attachment; filename="sole_{EN_NAME[side]}.zip"'})
         if side not in SIDES or fmt not in ("stl", "obj", "ply"):
             return json_response({"error": "Exportación desconocida."}, 404)
         from core.sole import LAYER_EN
@@ -243,6 +257,8 @@ def make_routes(static_dir, workspace, json_response, body_json):
 
     return [
         Route("/bilateral", page),
+        Route("/suela", sole_page),
+        Route("/api/bi/sole/state", sole_state),
         Route("/api/bi/sole/generate", sole_generate, methods=["POST"]),
         Route("/api/bi/sole/csv", sole_csv, methods=["POST"]),
         Route("/api/bi/sole/mesh/{side}/{layer}", sole_mesh),

@@ -5,28 +5,34 @@ imprimirla en MSLA con resina flexible (Resione F39). La forma exterior es siemp
 suela de referencia (`assets/sole_template_eu39_right.npz`). Lo que se calcula para cada
 persona es la **talla** y el **relleno**.
 
-- **Interfaz:** `http://127.0.0.1:8000/bilateral` → *6 · Suela paramétrica*.
+- **Interfaz:** `http://127.0.0.1:8000/suela` (modo suela paramétrica; se entra desde el modo bilateral al terminar la simulación).
 
 ## Flujo: de la limpieza y el mapa de presión a la suela
 
-1. **Escaneos** → **Procesar ambos escaneos** (limpieza).
-2. **Persona:** peso, reparto y **talla de calzado habitual (EU)**.
-3. **Simular bipedestación bilateral** (mapa de presión).
-4. Al terminar la simulación, la suela de los dos pies **se genera sola**:
-   - toma las regiones, la línea MTF, la altura del arco y la presión de cada pie de la simulación;
-   - toma la longitud y la anchura en carga de la expansión del pie;
-   - si no se ha indicado la talla, la pide en ese momento;
-   - la casilla *Generarla al simular* lo desactiva.
-5. El resultado aparece en la pestaña **Suela**, con sus exportaciones e informe.
+1. **Modo bilateral** (`/bilateral`): escaneos → **Procesar ambos escaneos** (limpieza) →
+   **Persona** (peso, reparto y **talla de calzado habitual**) → **Simular bipedestación
+   bilateral** (mapa de presión).
+2. Al terminar la simulación se activa, en la sección **6 · Suela paramétrica**, el botón
+   **Entrar en modo suela paramétrica →**.
+3. **Modo suela** (`/suela`, página propia que comparte la sesión): genera sola la suela de los
+   dos pies con la limpieza y el mapa de presión de la sesión. Toma de cada pie:
+   - regiones, línea MTF, altura del arco y presión;
+   - longitud y anchura en carga.
+
+   Si no se ha indicado la talla, la pide.
+4. En el modo suela se pueden cambiar todos los parámetros (talla, capas, lattice, material y
+   ley de rigidez) y regenerar. La vista 3D muestra cada capa por separado (*Ver solo el
+   relleno* oculta las que lo recubren) y el mapa de diseño.
+5. **Descargas:**
+   - STL imprimible (también en OBJ);
+   - STL de cada capa;
+   - mapa de diseño (PNG) e informe (JSON);
+   - un ZIP con todo, por pie o de los dos pies.
 
 **Sin repetir la simulación:** el CSV de presiones exportado (*Presiones (CSV)*) contiene todo
-lo necesario. Se carga en *CSV de presiones exportado* (o se pasa con `--csv` a
-`cli_sole.py`) y la suela se genera desde él.
-- **Línea de órdenes:** `python cli_sole.py --talla 41 [--csv bilateral_pressures.csv]`.
-- **Código:**
-  - `core/sole.py`: diseño, ensamblado y fabricación.
-  - `core/sole_lattice.py`: celdas y mecánica.
-  - `core/sole_template.py`: talla y volumen.
+lo necesario. Se carga en el modo suela (*CSV de presiones exportado*), o se pasa con `--csv` a
+`cli_sole.py`, y la suela se genera desde él. También se puede abrir el modo suela con el pie
+genérico, sin escaneo.
 
 ## 1. Talla y dimensiones
 

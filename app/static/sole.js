@@ -1,4 +1,5 @@
-// Suela paramétrica: generación, vista 3D por capas (que se pueden ocultar) y exportación.
+// Modo suela paramétrica: usa la limpieza y el mapa de presión de la sesión bilateral (o un CSV
+// exportado, o el pie genérico), genera la suela de cada pie, la muestra por capas y la descarga.
 import { Viewer } from './viewer.js';
 
 const $ = (s) => document.querySelector(s);
@@ -9,12 +10,24 @@ const LAYERS = [['traccion', 'Piso de tracción', [0.42, 0.44, 0.5]], ['pared', 
 const CELL = { diamond: 'Diamante', bccz: 'BCC+Z', gyroid: 'Giroide', bcc: 'BCC' };
 const ZONE = { talon_medial: 'Talón medial', talon_lateral: 'Talón lateral', mediopie: 'Mediopié',
   met1: '1.ª cabeza MTT', met23: '2.ª–3.ª cabezas', met45: '4.ª–5.ª cabezas', hallux: 'Hallux', dedos: 'Dedos 2.º–5.º' };
-const T = { viewer: null, side: 'derecho', reports: {}, loaded: {}, design: false };
+const SIDE = { izquierdo: 'izquierdo', derecho: 'derecho' };
+const T = { viewer: null, side: 'derecho', reports: {}, design: false, state: null, csv: null };
 const f1 = (v, d = 1) => (v === null || v === undefined || Number.isNaN(v)) ? '—'
   : Number(v).toLocaleString('es-ES', { minimumFractionDigits: d, maximumFractionDigits: d });
+const DEFAULTS = {};
 
 function status(text, cls) { const s = $('#status'); s.textContent = text; s.className = cls; s.title = text; }
+window.addEventListener('error', (ev) => status(`Error: ${ev.message}`, 'err'));
+window.addEventListener('unhandledrejection', (ev) => status(`Error: ${(ev.reason && ev.reason.message) || ev.reason}`, 'err'));
 
+async function api(path, opt = {}) {
+  const r = await fetch(path, opt);
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || r.statusText);
+  return d;
+}
+
+// ------------------------------------------------------------------ 3D
 function ensureViewer() {
   if (T.viewer) return T.viewer;
   const cv = $('#gl-sole');
@@ -32,13 +45,6 @@ function ensureViewer() {
   return T.viewer;
 }
 
-function showTab(on) {
-  $('#sole-tools').hidden = !on;
-  $('#gl-sole').hidden = !on || T.design;
-  $('#sole-design-wrap').hidden = !on || !T.design;
-  if (on) { ensureViewer().requestRender(); }
-}
-
 function setView(kind) {
   const v = T.viewer; if (!v) return;
   const t = { top: [[0, 0, 1], [0, 1, 0]], bottom: [[0, 0, -1], [0, 1, 0]], side: [[1, 0, 0.1], [0, 0, 1]],
@@ -52,8 +58,17 @@ function setView(kind) {
   if (lo[0] < Infinity) v.fit([lo, hi]);
 }
 
+function showDesign(on) {
+  T.design = on;
+  $('#sole-design-btn').classList.toggle('active', on);
+  $('#sole-canvas-wrap').hidden = on;
+  $('#sole-design-wrap').hidden = !on;
+  if (!on && T.viewer) T.viewer.requestRender();
+}
+
 async function loadSide(side) {
   const v = ensureViewer();
+  status(`Cargando la suela del pie ${side}…`, 'busy');
   for (const [k, , color] of LAYERS) {
     const r = await fetch(`/api/bi/sole/mesh/${side}/${k}`);
     if (!r.ok) { v.removeMesh(k); continue; }
@@ -61,9 +76,11 @@ async function loadSide(side) {
     const [nv, nf] = new Uint32Array(buf, 0, 3);
     v.setMesh(k, new Float32Array(buf, 12, nv * 3), new Uint32Array(buf, 12 + nv * 12, nf * 3), { color });
   }
-  applyVisibility();
   T.side = side;
+  $('#sole-show-side').value = side;
+  $('#sole-empty').hidden = true;
   $('#sole-design').src = `/api/bi/sole/export/${side}/design?t=${Date.now()}`;
+  applyVisibility();
   setView('persp');
 }
 
@@ -76,122 +93,168 @@ function applyVisibility() {
   T.viewer.requestRender();
 }
 
-function params() {
-  const p = { resolution: $('#sole-res').value, top_mode: $('#sole-top').value };
-  for (const e of $$('[data-sole]')) { const x = parseFloat(e.value); if (Number.isFinite(x)) p[e.dataset.sole] = x; }
-  return p;
-}
-
-function exportsHtml(sides) {
+// ------------------------------------------------------------------ informe y descargas
+function exportsHtml() {
   let h = '';
-  const sn = { izquierdo: 'izquierdo', derecho: 'derecho' };
-  for (const s of sides) {
-    h += `<a class="btn small" href="/api/bi/sole/export/${s}/printable?fmt=stl">STL imprimible · ${sn[s]}</a>`;
-    for (const [k, name] of LAYERS) h += `<a class="btn small" href="/api/bi/sole/export/${s}/${k}?fmt=stl">${name} · ${sn[s]}</a>`;
-    h += `<a class="btn small" href="/api/bi/sole/export/${s}/design?download=1">Mapa de diseño (PNG) · ${sn[s]}</a>`;
-    h += `<a class="btn small" href="/api/bi/sole/export/${s}/json">Informe (JSON) · ${sn[s]}</a>`;
+  const sides = Object.keys(T.reports);
+  if (sides.length > 1) h += `<a class="btn small primary" href="/api/bi/sole/export/ambos/zip">⬇ Todo (ZIP, los dos pies)</a>`;
+  for (const s of ['izquierdo', 'derecho'].filter((x) => T.reports[x])) {
+    h += `<h3>Pie ${SIDE[s]}</h3>`;
+    h += `<a class="btn small primary" href="/api/bi/sole/export/${s}/printable?fmt=stl">⬇ STL imprimible</a>`;
+    h += `<a class="btn small" href="/api/bi/sole/export/${s}/zip">⬇ Todo el pie (ZIP)</a>`;
+    for (const [k, name] of LAYERS) h += `<a class="btn small" href="/api/bi/sole/export/${s}/${k}?fmt=stl">${name} (STL)</a>`;
+    h += `<a class="btn small" href="/api/bi/sole/export/${s}/printable?fmt=obj">Imprimible (OBJ)</a>`;
+    h += `<a class="btn small" href="/api/bi/sole/export/${s}/design?download=1">Mapa de diseño (PNG)</a>`;
+    h += `<a class="btn small" href="/api/bi/sole/export/${s}/json">Informe (JSON)</a>`;
   }
   return h;
 }
 
-function reportHtml(rep) {
+function reportHtml() {
   let h = '';
-  for (const [s, r] of Object.entries(rep)) {
-    const z = r.zones || {}, sz = r.size, rg = r.registration;
-    h += `<h3>Suela · pie ${s}</h3><table>`
+  for (const s of ['izquierdo', 'derecho'].filter((x) => T.reports[x])) {
+    const r = T.reports[s], z = r.zones || {}, sz = r.size, rg = r.registration;
+    h += `<h3>Pie ${SIDE[s]}</h3><table>`
       + `<tr><td>Talla</td><td>EU ${f1(sz.size_eu, 1)} (horma ${f1(sz.last_length_mm, 0)} mm)</td></tr>`
-      + (r.recommended_size_eu ? `<tr><td>Talla según el pie escaneado</td><td>EU ${f1(r.recommended_size_eu, 1)}</td></tr>` : '')
+      + (r.recommended_size_eu ? `<tr><td>Talla según el pie</td><td>EU ${f1(r.recommended_size_eu, 1)}</td></tr>` : '')
       + `<tr><td>Suela</td><td>${f1(sz.sole_length_mm, 0)} × ${f1(sz.sole_width_mm, 0)} mm</td></tr>`
-      + `<tr><td>Pie / apoyo</td><td>${f1(rg.foot_length_loaded_mm, 0)} / ${f1(rg.footbed_length_mm, 0)} mm de largo</td></tr>`
+      + `<tr><td>Pie (en carga) / interior</td><td>${f1(rg.foot_length_loaded_mm, 0)} / ${f1(rg.footbed_length_mm, 0)} mm</td></tr>`
+      + `<tr><td>Antepié / interior</td><td>${f1(rg.foot_ball_width_mm, 0)} / ${f1(rg.footbed_ball_width_mm, 0)} mm</td></tr>`
       + `<tr><td>Material</td><td>Shore ${f1(r.material.shore_a, 0)} A → Es ${f1(r.material.Es_MPa, 2)} MPa</td></tr>`
       + `<tr><td>Pie de diseño</td><td>${r.foot_source}</td></tr>`
-      + `<tr><td>Resina</td><td>${f1(r.resin_ml, 0)} ml</td></tr>`
+      + `<tr><td>Resina</td><td><b>${f1(r.resin_ml, 0)} ml</b></td></tr>`
       + `<tr><td>Malla</td><td>${(r.mesh.faces || 0).toLocaleString('es-ES')} caras · ${r.mesh.watertight ? 'estanca' : 'NO estanca'}</td></tr>`
-      + `<tr><td>Vacíos cerrados rellenados</td><td>${r.cleanup.enclosed_voids_filled}</td></tr></table>`;
-    h += '<table><tr><th>Zona</th><th>Celda</th><th>P (kPa)</th><th>ρ̄</th><th>E* (MPa)</th><th>ε máx</th></tr>';
+      + `<tr><td>Vacíos cerrados rellenados</td><td>${r.cleanup.enclosed_voids_filled}</td></tr>`
+      + `<tr><td>Tiempo</td><td>${f1(r.seconds, 0)} s</td></tr></table>`;
+    h += '<table class="cmp"><tr><th>Zona</th><th>Celda</th><th>P kPa</th><th>ρ̄</th><th>E* MPa</th><th>ε máx</th></tr>';
     for (const [k, v] of Object.entries(z))
       h += `<tr><td>${ZONE[k] || k}</td><td>${CELL[v.cell]}</td><td>${f1(v.pressure_kPa_mean, 0)}</td><td>${f1(v.rho_mean, 2)}</td>`
         + `<td>${f1(v.E_MPa_mean, 2)}</td><td>${f1(100 * v.strain_design_max, 0)} %</td></tr>`;
     h += '</table>';
     for (const w of r.warnings || []) h += `<div class="warn">⚠ ${w}</div>`;
   }
-  return h;
+  return h || '<div class="hint">Sin resultados todavía.</div>';
 }
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function renderResults() {
+  $('#sole-exports').innerHTML = Object.keys(T.reports).length ? exportsHtml() : '<div class="hint">Genere primero la suela.</div>';
+  $('#sole-report').innerHTML = reportHtml();
+}
 
-async function generate(auto = false) {
-  // si otra operación de la página está en curso (p. ej. la simulación), se espera a que termine
-  for (let i = 0; i < 3000 && $('#status').className === 'busy'; i++) await sleep(200);
-  let size = parseFloat($('#sole-size').value);
-  if (!Number.isFinite(size)) size = parseFloat($('#person-size').value);
-  if (!Number.isFinite(size)) {
-    const a = window.prompt('¿Qué talla de calzado (EU) suele usar esta persona?', '');
-    if (a === null) return;
-    size = parseFloat(String(a).replace(',', '.'));
-    if (!Number.isFinite(size)) { status('Talla no válida.', 'err'); return; }
-    $('#sole-size').value = size;
+// ------------------------------------------------------------------ fuente del pie
+function renderSource() {
+  const st = T.state || {};
+  const box = $('#src-state');
+  if (st.simulated) {
+    box.className = 'src-box ok';
+    box.innerHTML = `<b>Sesión lista:</b> limpieza y mapa de presión de ${st.files ? Object.values(st.files).filter(Boolean).join(' y ') : 'los dos pies'}. La suela usará sus zonas, su presión y la expansión en carga.`;
+  } else if (T.csv) {
+    box.className = 'src-box ok';
+    box.innerHTML = `<b>CSV cargado:</b> ${T.csv}.`;
+  } else {
+    box.className = 'src-box warn';
+    box.innerHTML = 'No hay simulación en esta sesión. Simule en el <a href="/bilateral">modo bilateral</a>, cargue un CSV de presiones o use el pie genérico.';
   }
-  $('#person-size').value = size;
+}
+
+async function uploadCsv(file) {
+  status('Cargando el CSV de presiones…', 'busy');
+  try {
+    const d = await api('/api/bi/sole/csv', { method: 'POST', body: await file.arrayBuffer(), headers: { 'Content-Type': 'text/csv' } });
+    T.csv = `${file.name} (${d.report.sides.join(' y ')})`;
+    $('#sole-foot').value = 'csv';
+    renderSource();
+    status(`CSV de presiones cargado (${d.report.sides.join(' y ')}): listo para generar la suela`, 'ok');
+  } catch (e) { status(e.message, 'err'); }
+}
+
+// ------------------------------------------------------------------ generación
+function params() {
+  const p = { resolution: $('#sole-res').value, top_mode: $('#sole-top').value };
+  for (const e of $$('[data-sole]')) { const x = parseFloat(e.value); if (Number.isFinite(x)) p[e.dataset.sole] = x; }
+  return p;
+}
+
+function askSize() {
+  let size = parseFloat($('#sole-size').value);
+  if (Number.isFinite(size)) return size;
+  const a = window.prompt('¿Qué talla de calzado (EU) suele usar esta persona?', '');
+  if (a === null) return null;
+  size = parseFloat(String(a).replace(',', '.'));
+  if (!Number.isFinite(size)) { status('Talla no válida.', 'err'); return null; }
+  $('#sole-size').value = size;
+  try { localStorage.setItem('axon_sole_size', String(size)); } catch (e) { /* */ }
+  return size;
+}
+
+async function generate() {
+  const size = askSize();
+  if (size === null) return;
   const sv = $('#sole-sides').value;
   const sides = sv === 'ambos' ? ['izquierdo', 'derecho'] : [sv];
-  const btns = $$('button'); btns.forEach((b) => { b.dataset.solePrev = b.disabled; b.disabled = true; });
-  status(`${auto ? 'Simulación lista. ' : ''}Generando la suela (${sides.join(' y ')}, EU ${size}) con la limpieza y el mapa de presión; puede tardar unos minutos…`, 'busy');
+  const src = $('#sole-foot').value;
+  const btns = $$('button'); btns.forEach((b) => { b.disabled = true; });
+  status(`Generando la suela (${sides.join(' y ')}, EU ${size}); puede tardar unos minutos…`, 'busy');
   let d = null;
   try {
-    const r = await fetch('/api/bi/sole/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ size_eu: size, sides, foot_source: $('#sole-foot').value, params: params() }) });
-    d = await r.json();
-    if (!r.ok) throw new Error(d.error || r.statusText);
-  } catch (e) { status(e.message, 'err'); console.error(e); d = null; }
-  finally { btns.forEach((b) => { b.disabled = b.dataset.solePrev === 'true'; }); }
+    d = await api('/api/bi/sole/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ size_eu: size, sides, foot_source: src, params: params() }) });
+  } catch (e) { status(e.message, 'err'); d = null; }
+  finally { btns.forEach((b) => { b.disabled = false; }); }
   if (!d) return;
   Object.assign(T.reports, d.report);
-  $('#sole-exports').innerHTML = exportsHtml(Object.keys(T.reports));
-  $('#sole-report').innerHTML = reportHtml(T.reports);
-  const show = sides.includes($('#sole-show-side').value) ? $('#sole-show-side').value : sides[0];
-  $('#sole-show-side').value = show;
-  document.querySelector('[data-tab="sole"]').click();
+  renderResults();
+  const show = sides.includes(T.side) ? T.side : sides[sides.length - 1];
   await loadSide(show);
   const w = sides.flatMap((s) => d.report[s].warnings || []);
   status(`Suela generada (${sides.join(' y ')}): ${sides.map((s) => `${f1(d.report[s].resin_ml, 0)} ml`).join(' + ')} de resina`
     + (w.length ? ' · con avisos (ver informe)' : ''), w.length ? 'warn' : 'ok');
 }
 
-async function uploadCsv(file) {
-  status('Cargando el CSV de presiones…', 'busy');
-  try {
-    const r = await fetch('/api/bi/sole/csv', { method: 'POST', body: await file.arrayBuffer(),
-      headers: { 'Content-Type': 'text/csv' } });
-    const d = await r.json();
-    if (!r.ok) throw new Error(d.error || r.statusText);
-    $('#sole-foot').value = 'csv';
-    $('#sole-src').textContent = `CSV cargado: ${file.name} (${d.report.sides.join(' y ')}).`;
-    status(`CSV de presiones cargado (${d.report.sides.join(' y ')}): listo para generar la suela`, 'ok');
-  } catch (e) { status(e.message, 'err'); }
+function resetDefaults() {
+  for (const e of $$('[data-sole]')) e.value = DEFAULTS[e.dataset.sole];
+  $('#sole-top').value = 'perforada';
+  $('#sole-res').value = 'normal';
 }
 
+// ------------------------------------------------------------------ inicio
 function wire() {
-  $('#sole-generate').onclick = () => generate(false);
+  for (const e of $$('[data-sole]')) DEFAULTS[e.dataset.sole] = e.value;
+  $('#sole-generate').onclick = generate;
+  $('#sole-reset').onclick = resetDefaults;
   $('#sole-csv').addEventListener('change', (e) => { if (e.target.files[0]) uploadCsv(e.target.files[0]); e.target.value = ''; });
-  // sincroniza la talla de «Persona» con la de la suela
-  $('#person-size').addEventListener('input', (e) => { $('#sole-size').value = e.target.value; });
-  $('#sole-size').addEventListener('input', (e) => { $('#person-size').value = e.target.value; });
-  // tras simular, la suela se genera con los resultados de la limpieza y del mapa de presión
-  window.addEventListener('bi:simulated', () => {
-    $('#sole-src').textContent = 'Simulación de esta sesión lista: la suela usará sus zonas y su mapa de presión.';
-    if ($('#sole-foot').value === 'generico') $('#sole-foot').value = 'auto';
-    if ($('#sole-auto').checked) generate(true);
-  });
-  for (const b of $$('[data-tab]')) b.addEventListener('click', () => showTab(b.dataset.tab === 'sole'));
+  $('#sole-size').addEventListener('input', (e) => { try { localStorage.setItem('axon_sole_size', e.target.value); } catch (x) { /* */ } });
   for (const cb of $$('[data-layer]')) cb.addEventListener('change', applyVisibility);
-  $$('[data-sview]').forEach((b) => { b.onclick = () => setView(b.dataset.sview); });
-  $('#sole-show-side').addEventListener('change', (e) => { if (T.reports[e.target.value]) loadSide(e.target.value); });
-  $('#sole-design-btn').onclick = () => {
-    T.design = !T.design;
-    $('#sole-design-btn').classList.toggle('active', T.design);
-    showTab(true);
+  $('#only-lattice').onclick = () => {
+    for (const cb of $$('[data-layer]')) cb.checked = cb.dataset.layer === 'lattice' || cb.dataset.layer === 'traccion';
+    showDesign(false); applyVisibility();
   };
+  $$('[data-sview]').forEach((b) => { b.onclick = () => { showDesign(false); setView(b.dataset.sview); }; });
+  $('#sole-show-side').addEventListener('change', (e) => { if (T.reports[e.target.value]) loadSide(e.target.value); });
+  $('#sole-design-btn').onclick = () => showDesign(!T.design);
 }
 
-wire();
+async function init() {
+  wire();
+  ensureViewer();
+  try { $('#sole-size').value = localStorage.getItem('axon_sole_size') || ''; } catch (e) { /* */ }
+  const d = await api('/api/bi/sole/state');
+  T.state = d.state;
+  T.reports = d.report.reports || {};
+  if (d.report.csv_sides && d.report.csv_sides.length) T.csv = `cargado (${d.report.csv_sides.join(' y ')})`;
+  if (!T.state.simulated) $('#sole-foot').value = T.csv ? 'csv' : 'generico';
+  renderSource();
+  renderResults();
+  const have = Object.keys(T.reports);
+  if (have.length) {
+    await loadSide(have.includes('derecho') ? 'derecho' : have[0]);
+    status('Suela de esta sesión cargada', 'ok');
+  } else if (T.state.simulated) {
+    status('Limpieza y mapa de presión listos: generando la suela…', 'busy');
+    await generate();
+  } else {
+    status('Elija el pie de diseño y la talla, y pulse «Generar suela»', 'idle');
+  }
+}
+
+init().catch((e) => status(e.message, 'err'));

@@ -139,7 +139,7 @@ indica y no lo presenta como válido. *Archivo original intacto* descarga la cop
 
 ## Suela paramétrica (relleno lattice zonificado)
 
-En el modo bilateral, la sección **6 · Suela paramétrica** genera la suela de cada pie para
+Desde el modo bilateral (sección **6**) o en `/suela`, el **modo suela paramétrica** genera la suela de cada pie para
 imprimirla en MSLA (resina flexible F39):
 
 - **Talla:** pide la talla de calzado (EU) que suele usar la persona y escala la suela de
@@ -152,9 +152,11 @@ imprimirla en MSLA (resina flexible F39):
   cubierta superior con ventanas de drenaje). Cada capa se puede ocultar en la vista 3D para ver
   el relleno.
 - **Salidas:** STL imprimible estanco, STL por capas, mapa de diseño e informe.
-- **Flujo continuo:** con la talla indicada en *Persona*, al terminar *Simular bipedestación
-  bilateral* la suela se genera sola con la limpieza y el mapa de presión de la sesión. El CSV de
-  presiones exportado también basta para generarla más tarde.
+- **Modo suela paramétrica** (`/suela`): al terminar *Simular bipedestación bilateral* se activa
+  *Entrar en modo suela paramétrica →*. Esa página genera la suela con la limpieza y el mapa de
+  presión de la sesión y permite cambiar todos los parámetros, ver cada capa y descargarlo todo
+  (STL imprimible, capas, mapa de diseño, informe o un ZIP). El CSV de presiones exportado también
+  basta para generarla más tarde.
 
 Línea de órdenes: `python cli_sole.py --talla 41 [--csv bilateral_pressures.csv]`.
 Detalles y relaciones matemáticas: [docs/SUELA.md](docs/SUELA.md).
