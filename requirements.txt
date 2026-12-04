@@ -7,3 +7,5 @@ uvicorn>=0.29,<1
 matplotlib>=3.7,<4
 # Certificados raíz para HTTPS con la API de Claude (el Python de python.org en macOS no trae los del sistema).
 certifi>=2024.2.2
+# Suela paramétrica: marching cubes para pasar los campos implícitos a malla (licencia BSD).
+scikit-image>=0.22,<1

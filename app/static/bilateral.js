@@ -399,7 +399,9 @@ function wire() {
     const w = [...(d.report.stance.warnings || []), ...SIDES.flatMap((s) => d.report.feet[s].warnings || [])];
     status(w.length ? 'Pies colocados, con avisos (ver informe)' : 'Pies colocados en el suelo común', w.length ? 'warn' : 'ok');
   });
-  $('#simulate').onclick = () => busy(chk('#ai-off') ? 'Simulando la bipedestación bilateral' : 'Simulando; la IA revisa y reajusta el mapa de presión (varios minutos)', async () => {
+  // al terminar, la limpieza y el mapa de presión dejan todo listo para la suela paramétrica (sole.js)
+  const simulated = (p) => p.then((ok) => { if (ok) window.dispatchEvent(new CustomEvent('bi:simulated')); });
+  $('#simulate').onclick = () => simulated(busy(chk('#ai-off') ? 'Simulando la bipedestación bilateral' : 'Simulando; la IA revisa y reajusta el mapa de presión (varios minutos)', async () => {
     const d = await api('/api/bi/simulate', { sim: simParams(), stance: stanceParams(), ...aiBody() });
     S.state = d.state; S.report = d.report; S.placement = d.report.placement;
     if (d.report.ia) { applySim(d.report.ia.final_params); aiLog([['Mapa de presión', d.report.ia.history]]); }
@@ -408,7 +410,8 @@ function wire() {
     const g = d.report.global;
     status(`Equilibrio: ${fmt(g.feet_force_N, 1)} N = m·g · reparto ${fmt(g.split_left_pct)} / ${fmt(g.split_right_pct)} % · máx. ${fmt(g.peak_kPa, 0)} kPa`,
       (d.report.warnings || []).length ? 'warn' : 'ok');
-  });
+    return true;
+  }));
   $('#ai-cut').onclick = () => busy('La IA está revisando el corte de los dos pies (unos minutos)', async () => {
     const d = await api('/api/bi/ai/cut', { rounds: num('#ai-rounds') || 6 }); S.state = d.state; S.report = null; S.placement = null;
     renderProcessing(); renderReport(); showMap();
@@ -416,7 +419,7 @@ function wire() {
     const ok = SIDES.every((s) => d.report[s].validacion.valid);
     status(ok ? 'Corte revisado por IA: dos sólidos válidos' : 'Corte revisado, pero algún sólido no es válido', ok ? 'ok' : 'err');
   });
-  $('#ai-pressure').onclick = () => busy('La IA está revisando el mapa de presión (unos minutos)', async () => {
+  $('#ai-pressure').onclick = () => simulated(busy('La IA está revisando el mapa de presión (unos minutos)', async () => {
     const d = await api('/api/bi/ai/pressure', { rounds: num('#ai-rounds') || 6, sim: simParams(), stance: stanceParams() });
     S.state = d.state; S.report = d.report; S.placement = d.report.placement;
     applySim(d.report.ia.final_params);
@@ -425,7 +428,8 @@ function wire() {
     aiLog([['Mapa de presión', d.report.ia.history]]);
     const h = d.report.ia.history, last = h[h.length - 1] || {};
     status(`IA (${h.length} ronda/s): ${last.diagnosis || ''}`, last.verdict === 'correcto' ? 'ok' : 'warn');
-  });
+    return true;
+  }));
   // la conexión con la IA la gestiona /static/ai_gate.js (independiente de este archivo)
   $('#split').addEventListener('input', updateSplit);
   $('#mode').addEventListener('change', () => {
