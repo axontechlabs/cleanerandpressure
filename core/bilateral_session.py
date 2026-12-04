@@ -190,12 +190,57 @@ class BilateralSession:
         from .pressure_maps import render_map
         return render_map(self.result, which, lang="en")
 
+    # ------------------------------------------------------------------ suela paramétrica
+    def generate_soles(self, size_eu: float, sides=SIDES, params: dict | None = None, foot_source: str = "auto",
+                       log=None) -> dict:
+        """Suela paramétrica de cada pie (ver ``core/sole.py``).
+
+        ``foot_source``: «simulacion» (exige la simulación), «generico» o «auto» (la simulación si
+        existe; si no, el pie genérico)."""
+        from .sole import SoleParams, foot_from_session, generate
+        prm = SoleParams.from_dict({**(params or {}), "size_eu": size_eu})
+        if not hasattr(self, "soles"):
+            self.soles = {}
+        out = {}
+        for s in sides:
+            if foot_source == "generico" or (foot_source == "auto" and self.result is None):
+                foot = None
+            else:
+                foot = foot_from_session(self, s)
+            res = generate(foot, s, prm, log=log or (lambda *a: None))
+            self.soles[s] = res
+            out[s] = res.report
+        return out
+
+    def sole(self, side: str):
+        from .sole import SoleError
+        r = getattr(self, "soles", {}).get(side)
+        if r is None:
+            raise SoleError(f"Genere primero la suela del pie {side}.")
+        return r
+
+    def export_sole(self, side: str, what: str = "printable", fmt: str = "stl") -> bytes:
+        from .mesh_io import export_bytes
+        from .sole import LAYERS, SoleError, design_png
+        r = self.sole(side)
+        if what == "printable":
+            return export_bytes(r.printable, fmt)
+        if what in LAYERS:
+            return export_bytes(r.layers[what], fmt)
+        if what == "design":
+            return design_png(r)
+        if what == "json":
+            from .bilateral import result_json
+            return result_json({"sole": r.report, "parameters": r.params})
+        raise SoleError("Exportación de suela desconocida.")
+
     def state(self) -> dict:
         return {
             "files": {s: self.pipes[s].name for s in SIDES},
             "processed": {s: self.process_reports.get(s) for s in SIDES},
             "placed": bool(self.placements),
             "simulated": self.result is not None,
+            "soles": sorted(getattr(self, "soles", {}).keys()),
         }
 
 

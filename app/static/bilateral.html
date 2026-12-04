@@ -147,12 +147,48 @@
     <button class="btn wide" id="ai-pressure" disabled>🤖 Repetir la revisión de la presión</button>
     <div id="ai-log"></div>
   </section>
+  <section id="sole-panel">
+    <h2>6 · Suela paramétrica</h2>
+    <div class="hint">Suela de referencia con relleno lattice por zonas: la celda de cada zona sale de la anatomía del pie y la rigidez, del mapa de presión (Gibson–Ashby). Sin simulación se usa un pie genérico.</div>
+    <div class="param"><span>Talla habitual (EU)</span><input type="number" id="sole-size" min="30" max="50" step="0.5" placeholder="p. ej. 39"></div>
+    <div class="param"><span>Pies</span><select id="sole-sides"><option value="ambos">Ambos</option><option value="izquierdo">Izquierdo</option><option value="derecho">Derecho</option></select></div>
+    <div class="param"><span>Pie de diseño</span><select id="sole-foot"><option value="auto">Simulación (si la hay)</option><option value="generico">Genérico</option></select></div>
+    <div class="param"><span>Resolución</span><select id="sole-res"><option value="borrador">Borrador (0,6 mm)</option><option value="normal" selected>Normal (0,4 mm)</option><option value="fino">Fina (0,3 mm)</option></select></div>
+    <div class="param"><span>Cubierta superior</span><select id="sole-top"><option value="perforada" selected>Perforada (drenaje)</option><option value="abierta">Abierta</option><option value="cerrada">Cerrada</option></select></div>
+    <details>
+      <summary>Capas y lattice</summary>
+      <div class="param"><span>Piso de tracción (mm)</span><input type="number" data-sole="outsole_mm" value="3.5" step="0.1" min="1"></div>
+      <div class="param"><span>Pared lateral (mm)</span><input type="number" data-sole="sidewall_mm" value="1.6" step="0.1" min="0.8"></div>
+      <div class="param"><span>Anillo de pegado: anchura (mm)</span><input type="number" data-sole="glue_ring_mm" value="19" step="0.5" min="5"></div>
+      <div class="param"><span>Anillo de pegado: espesor (mm)</span><input type="number" data-sole="glue_depth_mm" value="3" step="0.1" min="1"></div>
+      <div class="param"><span>Cubierta superior (mm)</span><input type="number" data-sole="top_skin_mm" value="1.2" step="0.1" min="0.6"></div>
+      <div class="param"><span>Ventanas de drenaje Ø (mm)</span><input type="number" data-sole="drain_diameter_mm" value="5" step="0.5" min="2"></div>
+      <div class="param"><span>Celda en planta (mm)</span><input type="number" data-sole="cell_xy_mm" value="9" step="0.5" min="5"></div>
+      <div class="param"><span>Celda en altura (mm)</span><input type="number" data-sole="cell_z_mm" value="7.5" step="0.5" min="4"></div>
+      <div class="param"><span>Transición entre zonas (mm)</span><input type="number" data-sole="blend_mm" value="6" step="1" min="2"></div>
+      <div class="param"><span>Barra mínima (mm)</span><input type="number" data-sole="min_feature_mm" value="0.8" step="0.1" min="0.4"></div>
+      <div class="param"><span>Poro mínimo (mm)</span><input type="number" data-sole="min_pore_mm" value="2" step="0.1" min="1"></div>
+    </details>
+    <details>
+      <summary>Material y ley de rigidez</summary>
+      <div class="param"><span>Dureza Shore A</span><input type="number" data-sole="shore_a" value="65" step="1" min="30" max="95"></div>
+      <div class="param"><span>Factor de carga (marcha)</span><input type="number" data-sole="load_factor" value="1.5" step="0.1" min="1"></div>
+      <div class="param"><span>Presión de referencia (kPa)</span><input type="number" data-sole="p_ref_kpa" value="150" step="10" min="20"></div>
+      <div class="param"><span>Deformación de referencia</span><input type="number" data-sole="strain_ref" value="0.15" step="0.01" min="0.02" max="0.5"></div>
+      <div class="param"><span>Exponente β (reparto)</span><input type="number" data-sole="beta" value="0.5" step="0.05" min="0" max="1"></div>
+      <div class="param"><span>Soporte del arco</span><input type="number" data-sole="arch_support" value="0.6" step="0.05" min="0" max="1.5"></div>
+      <div class="param"><span>Rigidez en la línea MTF</span><input type="number" data-sole="mtp_flex" value="0.7" step="0.05" min="0.2" max="1"></div>
+      <div class="param"><span>Anchura añadida (mm)</span><input type="number" data-sole="extra_width_mm" value="0" step="1"></div>
+    </details>
+    <button class="btn wide primary" id="sole-generate">▶ Generar suela</button>
+  </section>
 </aside>
 
 <div id="center">
   <div id="toolbar">
     <button class="btn small tab active" data-tab="map">Mapa de presión</button>
     <button class="btn small tab" data-tab="3d">Vista 3D</button>
+    <button class="btn small tab" data-tab="sole">Suela</button>
     <span class="sep"></span>
     <span id="map-tools">
       <button class="btn small active" data-map="bilateral">Bilateral</button>
@@ -166,9 +202,24 @@
       <button class="btn small" data-view="side">Lateral</button>
       <button class="btn small" data-view="persp">Perspectiva</button>
     </span>
+    <span id="sole-tools" hidden>
+      <select id="sole-show-side"><option value="derecho">Derecho</option><option value="izquierdo">Izquierdo</option></select>
+      <label><input type="checkbox" data-layer="traccion" checked> Tracción</label>
+      <label><input type="checkbox" data-layer="pared" checked> Pared</label>
+      <label><input type="checkbox" data-layer="anillo" checked> Anillo</label>
+      <label><input type="checkbox" data-layer="cubierta" checked> Cubierta</label>
+      <label><input type="checkbox" data-layer="lattice" checked> Lattice</label>
+      <button class="btn small" id="sole-design-btn">Mapa de diseño</button>
+      <button class="btn small" data-sview="top">Superior</button>
+      <button class="btn small" data-sview="bottom">Inferior</button>
+      <button class="btn small" data-sview="side">Lateral</button>
+      <button class="btn small" data-sview="persp">Perspectiva</button>
+    </span>
   </div>
   <div id="map-wrap"><img id="map" alt=""><div id="map-empty">El mapa bilateral aparecerá aquí tras la simulación.</div></div>
   <canvas id="gl" hidden></canvas>
+  <canvas id="gl-sole" hidden></canvas>
+  <div id="sole-design-wrap" hidden><img id="sole-design" alt=""></div>
 </div>
 
 <aside id="right">
@@ -188,9 +239,15 @@
     </div>
     <div class="hint">Los archivos de resultados (mapas, CSV, JSON y STL) se exportan en inglés. «En carga»: pie expandido y aplastado al pisar, según la simulación.</div>
   </section>
+  <section>
+    <h2>Suela paramétrica</h2>
+    <div class="exports" id="sole-exports"><div class="hint">Genere primero la suela.</div></div>
+    <div id="sole-report"></div>
+  </section>
   <section><h2>Informe</h2><div id="report"><div class="hint">Sin resultados todavía.</div></div></section>
 </aside>
 </main>
 <script type="module" src="/static/bilateral.js"></script>
+<script type="module" src="/static/sole.js"></script>
 </body>
 </html>

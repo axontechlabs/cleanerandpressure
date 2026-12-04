@@ -29,3 +29,13 @@ table.tissue input { width: 44px; padding: 1px 3px; }
 #report .hi { color: var(--warn); }
 #report h3 .tag { margin-right: 6px; }
 [hidden] { display: none !important; }
+/* suela paramétrica */
+#sole-tools label { color: var(--muted); font-size: 12px; margin: 0 4px; white-space: nowrap; }
+#sole-tools select { margin-right: 6px; }
+#sole-design-wrap { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; background: #fff; }
+#sole-design { max-width: 100%; max-height: 100%; object-fit: contain; }
+#sole-panel details { margin: 6px 0; }
+#sole-panel summary { cursor: pointer; color: var(--muted); }
+#sole-report table td { padding: 1px 3px; font-variant-numeric: tabular-nums; }
+#sole-report .warn { color: var(--warn); }
+#sole-tools:not([hidden]) { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
