@@ -197,20 +197,47 @@ class BilateralSession:
 
         ``foot_source``: «simulacion» (exige la simulación), «generico» o «auto» (la simulación si
         existe; si no, el pie genérico)."""
-        from .sole import SoleParams, foot_from_session, generate
+        from .sole import SoleError, SoleParams, foot_from_session, generate
         prm = SoleParams.from_dict({**(params or {}), "size_eu": size_eu})
         if not hasattr(self, "soles"):
             self.soles = {}
+        csv_feet = getattr(self, "sole_csv_feet", {})
         out = {}
         for s in sides:
-            if foot_source == "generico" or (foot_source == "auto" and self.result is None):
+            if foot_source == "csv":
+                if s not in csv_feet:
+                    raise SoleError(f"El CSV cargado no tiene el pie {s}.")
+                foot = csv_feet[s]
+            elif foot_source == "generico":
+                foot = None
+            elif self.result is not None:
+                foot = foot_from_session(self, s)         # limpieza + mapa de presión de esta sesión
+            elif foot_source == "auto" and s in csv_feet:
+                foot = csv_feet[s]
+            elif foot_source == "auto":
                 foot = None
             else:
-                foot = foot_from_session(self, s)
+                raise SoleError("Simule primero la bipedestación (o cargue un CSV de presiones).")
             res = generate(foot, s, prm, log=log or (lambda *a: None))
             self.soles[s] = res
             out[s] = res.report
         return out
+
+    def load_sole_csv(self, data: bytes) -> dict:
+        """CSV de presiones exportado antes: permite generar la suela sin repetir la simulación."""
+        from .sole import SoleError, foot_from_csv
+        feet = {}
+        for s in SIDES:
+            try:
+                feet[s] = foot_from_csv(data, s)
+            except SoleError:
+                pass
+            except (KeyError, ValueError) as e:
+                raise SoleError(f"El CSV no tiene el formato de «Presiones (CSV)»: {e}") from e
+        if not feet:
+            raise SoleError("El CSV no contiene celdas de ningún pie.")
+        self.sole_csv_feet = feet
+        return {"sides": [s for s in SIDES if s in feet], "cells": {s: int(len(f.xy)) for s, f in feet.items()}}
 
     def sole(self, side: str):
         from .sole import SoleError

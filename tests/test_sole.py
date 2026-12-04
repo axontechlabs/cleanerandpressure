@@ -97,3 +97,30 @@ def test_foot_from_csv_english():
     assert len(f2.xy) == len(foot.xy)
     assert np.array_equal(f2.region, foot.region)
     assert f2.medial_sign == 1.0
+
+
+def test_session_flow_cleaning_pressure_then_sole():
+    """Limpieza + mapa de presión de la sesión bilateral -> suela, y la misma desde el CSV exportado."""
+    from core import synthetic
+    from core.bilateral_session import BilateralSession
+    from core.mesh_io import stl_bytes
+    s = BilateralSession()
+    left, right = synthetic.make_foot_pair()
+    s.load("izquierdo", stl_bytes(left), "l.stl")
+    s.load("derecho", stl_bytes(right), "r.stl")
+    s.process()
+    s.simulate()
+    rep = s.generate_soles(40, ["derecho"], {"voxel_mm": 1.0}, "auto")
+    r = rep["derecho"]
+    assert r["foot_source"] == "simulación bilateral"
+    assert r["mesh"]["watertight"]
+    assert r["registration"]["foot_length_loaded_mm"] > r["registration"]["foot_length_mm"]   # pie en carga
+    assert "soles" in s.state() and s.state()["soles"] == ["derecho"]
+    # el CSV exportado basta para generar la suela sin repetir la simulación
+    s2 = BilateralSession()
+    info = s2.load_sole_csv(s.export_csv())
+    assert info["sides"] == ["izquierdo", "derecho"]
+    rep2 = s2.generate_soles(40, ["izquierdo"], {"voxel_mm": 1.0}, "csv")
+    assert rep2["izquierdo"]["foot_source"] == "CSV de presiones"
+    assert rep2["izquierdo"]["mesh"]["watertight"]
+    assert s2.export_sole("izquierdo", "printable")[:5] != b""

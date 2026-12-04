@@ -152,6 +152,9 @@ imprimirla en MSLA (resina flexible F39):
   cubierta superior con ventanas de drenaje). Cada capa se puede ocultar en la vista 3D para ver
   el relleno.
 - **Salidas:** STL imprimible estanco, STL por capas, mapa de diseño e informe.
+- **Flujo continuo:** con la talla indicada en *Persona*, al terminar *Simular bipedestación
+  bilateral* la suela se genera sola con la limpieza y el mapa de presión de la sesión. El CSV de
+  presiones exportado también basta para generarla más tarde.
 
 Línea de órdenes: `python cli_sole.py --talla 41 [--csv bilateral_pressures.csv]`.
 Detalles y relaciones matemáticas: [docs/SUELA.md](docs/SUELA.md).

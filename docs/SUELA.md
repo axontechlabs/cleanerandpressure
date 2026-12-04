@@ -6,6 +6,22 @@ suela de referencia (`assets/sole_template_eu39_right.npz`). Lo que se calcula p
 persona es la **talla** y el **relleno**.
 
 - **Interfaz:** `http://127.0.0.1:8000/bilateral` → *6 · Suela paramétrica*.
+
+## Flujo: de la limpieza y el mapa de presión a la suela
+
+1. **Escaneos** → **Procesar ambos escaneos** (limpieza).
+2. **Persona:** peso, reparto y **talla de calzado habitual (EU)**.
+3. **Simular bipedestación bilateral** (mapa de presión).
+4. Al terminar la simulación, la suela de los dos pies **se genera sola**:
+   - toma las regiones, la línea MTF, la altura del arco y la presión de cada pie de la simulación;
+   - toma la longitud y la anchura en carga de la expansión del pie;
+   - si no se ha indicado la talla, la pide en ese momento;
+   - la casilla *Generarla al simular* lo desactiva.
+5. El resultado aparece en la pestaña **Suela**, con sus exportaciones e informe.
+
+**Sin repetir la simulación:** el CSV de presiones exportado (*Presiones (CSV)*) contiene todo
+lo necesario. Se carga en *CSV de presiones exportado* (o se pasa con `--csv` a
+`cli_sole.py`) y la suela se genera desde él.
 - **Línea de órdenes:** `python cli_sole.py --talla 41 [--csv bilateral_pressures.csv]`.
 - **Código:**
   - `core/sole.py`: diseño, ensamblado y fabricación.

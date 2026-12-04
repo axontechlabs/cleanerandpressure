@@ -118,8 +118,13 @@ function reportHtml(rep) {
   return h;
 }
 
-async function generate() {
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function generate(auto = false) {
+  // si otra operación de la página está en curso (p. ej. la simulación), se espera a que termine
+  for (let i = 0; i < 3000 && $('#status').className === 'busy'; i++) await sleep(200);
   let size = parseFloat($('#sole-size').value);
+  if (!Number.isFinite(size)) size = parseFloat($('#person-size').value);
   if (!Number.isFinite(size)) {
     const a = window.prompt('¿Qué talla de calzado (EU) suele usar esta persona?', '');
     if (a === null) return;
@@ -127,10 +132,11 @@ async function generate() {
     if (!Number.isFinite(size)) { status('Talla no válida.', 'err'); return; }
     $('#sole-size').value = size;
   }
+  $('#person-size').value = size;
   const sv = $('#sole-sides').value;
   const sides = sv === 'ambos' ? ['izquierdo', 'derecho'] : [sv];
   const btns = $$('button'); btns.forEach((b) => { b.dataset.solePrev = b.disabled; b.disabled = true; });
-  status(`Generando la suela (${sides.join(' y ')}, EU ${size}); puede tardar unos minutos…`, 'busy');
+  status(`${auto ? 'Simulación lista. ' : ''}Generando la suela (${sides.join(' y ')}, EU ${size}) con la limpieza y el mapa de presión; puede tardar unos minutos…`, 'busy');
   let d = null;
   try {
     const r = await fetch('/api/bi/sole/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -152,8 +158,31 @@ async function generate() {
     + (w.length ? ' · con avisos (ver informe)' : ''), w.length ? 'warn' : 'ok');
 }
 
+async function uploadCsv(file) {
+  status('Cargando el CSV de presiones…', 'busy');
+  try {
+    const r = await fetch('/api/bi/sole/csv', { method: 'POST', body: await file.arrayBuffer(),
+      headers: { 'Content-Type': 'text/csv' } });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.statusText);
+    $('#sole-foot').value = 'csv';
+    $('#sole-src').textContent = `CSV cargado: ${file.name} (${d.report.sides.join(' y ')}).`;
+    status(`CSV de presiones cargado (${d.report.sides.join(' y ')}): listo para generar la suela`, 'ok');
+  } catch (e) { status(e.message, 'err'); }
+}
+
 function wire() {
-  $('#sole-generate').onclick = generate;
+  $('#sole-generate').onclick = () => generate(false);
+  $('#sole-csv').addEventListener('change', (e) => { if (e.target.files[0]) uploadCsv(e.target.files[0]); e.target.value = ''; });
+  // sincroniza la talla de «Persona» con la de la suela
+  $('#person-size').addEventListener('input', (e) => { $('#sole-size').value = e.target.value; });
+  $('#sole-size').addEventListener('input', (e) => { $('#person-size').value = e.target.value; });
+  // tras simular, la suela se genera con los resultados de la limpieza y del mapa de presión
+  window.addEventListener('bi:simulated', () => {
+    $('#sole-src').textContent = 'Simulación de esta sesión lista: la suela usará sus zonas y su mapa de presión.';
+    if ($('#sole-foot').value === 'generico') $('#sole-foot').value = 'auto';
+    if ($('#sole-auto').checked) generate(true);
+  });
   for (const b of $$('[data-tab]')) b.addEventListener('click', () => showTab(b.dataset.tab === 'sole'));
   for (const cb of $$('[data-layer]')) cb.addEventListener('change', applyVisibility);
   $$('[data-sview]').forEach((b) => { b.onclick = () => setView(b.dataset.sview); });

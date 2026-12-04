@@ -204,6 +204,11 @@ def make_routes(static_dir, workspace, json_response, body_json):
                              body.get("foot_source") or "auto")
         return err or json_response(with_state(res))
 
+    async def sole_csv(request: Request):
+        data = await request.body()
+        res, err = await run(session.load_sole_csv, data)
+        return err or json_response(with_state(res))
+
     async def sole_mesh(request: Request):
         side, layer = request.path_params["side"], request.path_params["layer"]
         if side not in SIDES or layer not in SOLE_LAYERS + ("imprimible",):
@@ -239,6 +244,7 @@ def make_routes(static_dir, workspace, json_response, body_json):
     return [
         Route("/bilateral", page),
         Route("/api/bi/sole/generate", sole_generate, methods=["POST"]),
+        Route("/api/bi/sole/csv", sole_csv, methods=["POST"]),
         Route("/api/bi/sole/mesh/{side}/{layer}", sole_mesh),
         Route("/api/bi/sole/export/{side}/{what}", sole_export),
         Route("/api/bi/ai/cut", ai_cut, methods=["POST"]),
