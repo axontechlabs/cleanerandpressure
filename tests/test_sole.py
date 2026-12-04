@@ -124,3 +124,7 @@ def test_session_flow_cleaning_pressure_then_sole():
     assert rep2["izquierdo"]["foot_source"] == "CSV de presiones"
     assert rep2["izquierdo"]["mesh"]["watertight"]
     assert s2.export_sole("izquierdo", "printable")[:5] != b""
+    import zipfile
+    z = zipfile.ZipFile(io.BytesIO(s2.export_sole_zip("ambos")))
+    assert "sole_left_printable.stl" in z.namelist() and "sole_left_lattice_infill.stl" in z.namelist()
+    assert s2.sole_state()["csv_sides"] == ["derecho", "izquierdo"]

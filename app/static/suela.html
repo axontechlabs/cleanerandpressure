@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Suela paramétrica · Procesador de mallas plantares</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/bilateral.css">
+</head>
+<body>
+<header>
+  <h1>Suela paramétrica · relleno lattice zonificado</h1>
+  <a class="btn" href="/bilateral">← Simulación bilateral</a>
+  <a class="btn" href="/">Limpieza de un pie</a>
+  <span id="status" class="idle">Comprobando la sesión…</span>
+</header>
+
+<main>
+<aside id="left">
+  <section>
+    <h2>1 · Pie de diseño</h2>
+    <div id="src-state" class="src-box">…</div>
+    <div class="param"><span>Usar</span>
+      <select id="sole-foot">
+        <option value="auto">Limpieza + presión (sesión)</option>
+        <option value="csv">CSV de presiones cargado</option>
+        <option value="generico">Pie genérico (sin escaneo)</option>
+      </select>
+    </div>
+    <div class="param"><span>CSV de presiones exportado</span><input type="file" id="sole-csv" accept=".csv,text/csv"></div>
+    <div class="hint">El CSV «Presiones (CSV)» exportado del modo bilateral contiene las zonas y la presión de cada pie: con él no hace falta repetir la simulación.</div>
+  </section>
+
+  <section>
+    <h2>2 · Talla y pies</h2>
+    <div class="param"><span>Talla habitual (EU)</span><input type="number" id="sole-size" min="30" max="50" step="0.5" placeholder="p. ej. 39"></div>
+    <div class="param"><span>Pies</span><select id="sole-sides"><option value="ambos">Ambos</option><option value="izquierdo">Izquierdo</option><option value="derecho">Derecho</option></select></div>
+    <div class="param"><span>Anchura añadida (mm)</span><input type="number" data-sole="extra_width_mm" value="0" step="1"></div>
+    <div class="param"><span>Gradación de anchura (mm/talla)</span><input type="number" data-sole="width_grade_mm" value="1.6" step="0.1" min="0"></div>
+    <div class="param"><span>Holgura horma − pie (mm)</span><input type="number" data-sole="toe_allowance_mm" value="15" step="1" min="0"></div>
+    <div class="hint" id="size-hint">La suela de referencia se escala por talla (sistema París) y se refleja para el pie izquierdo.</div>
+  </section>
+
+  <section>
+    <h2>3 · Capas que recubren el relleno</h2>
+    <div class="param"><span>Cubierta superior</span><select id="sole-top"><option value="perforada" selected>Perforada (drenaje)</option><option value="abierta">Abierta</option><option value="cerrada">Cerrada</option></select></div>
+    <div class="param"><span>Piso de tracción (mm)</span><input type="number" data-sole="outsole_mm" value="3.5" step="0.1" min="1"></div>
+    <div class="param"><span>Pared lateral (mm)</span><input type="number" data-sole="sidewall_mm" value="1.6" step="0.1" min="0.8"></div>
+    <div class="param"><span>Anillo de pegado: anchura (mm)</span><input type="number" data-sole="glue_ring_mm" value="19" step="0.5" min="5"></div>
+    <div class="param"><span>Anillo de pegado: espesor (mm)</span><input type="number" data-sole="glue_depth_mm" value="3" step="0.1" min="1"></div>
+    <div class="param"><span>Cubierta superior (mm)</span><input type="number" data-sole="top_skin_mm" value="1.2" step="0.1" min="0.6"></div>
+    <div class="param"><span>Ventanas de drenaje Ø (mm)</span><input type="number" data-sole="drain_diameter_mm" value="5" step="0.5" min="2"></div>
+    <div class="param"><span>Paredes finas → macizas (mm)</span><input type="number" data-sole="thin_wall_mm" value="2.5" step="0.1" min="1"></div>
+  </section>
+
+  <section>
+    <h2>4 · Lattice</h2>
+    <div class="param"><span>Celda en planta (mm)</span><input type="number" data-sole="cell_xy_mm" value="9" step="0.5" min="5"></div>
+    <div class="param"><span>Celda en altura (mm)</span><input type="number" data-sole="cell_z_mm" value="7.5" step="0.5" min="4"></div>
+    <div class="param"><span>Transición entre zonas (mm)</span><input type="number" data-sole="blend_mm" value="6" step="1" min="2"></div>
+    <div class="param"><span>Barra mínima (mm)</span><input type="number" data-sole="min_feature_mm" value="0.8" step="0.1" min="0.4"></div>
+    <div class="param"><span>Poro mínimo (mm)</span><input type="number" data-sole="min_pore_mm" value="2" step="0.1" min="1"></div>
+    <div class="param"><span>Densidad mínima</span><input type="number" data-sole="rho_min" value="0.12" step="0.01" min="0.05" max="0.5"></div>
+    <div class="param"><span>Densidad máxima</span><input type="number" data-sole="rho_max" value="0.5" step="0.01" min="0.2" max="0.8"></div>
+    <div class="hint">Talón: diamante · mediopié: BCC + montantes · cabezas metatarsianas: giroide · dedos: BCC.</div>
+  </section>
+
+  <section>
+    <h2>5 · Material y ley de rigidez</h2>
+    <div class="param"><span>Dureza Shore A</span><input type="number" data-sole="shore_a" value="65" step="1" min="30" max="95"></div>
+    <div class="param"><span>Factor de carga (marcha)</span><input type="number" data-sole="load_factor" value="1.5" step="0.1" min="1"></div>
+    <div class="param"><span>Presión de referencia (kPa)</span><input type="number" data-sole="p_ref_kpa" value="150" step="10" min="20"></div>
+    <div class="param"><span>Deformación de referencia</span><input type="number" data-sole="strain_ref" value="0.15" step="0.01" min="0.02" max="0.5"></div>
+    <div class="param"><span>Exponente β (reparto)</span><input type="number" data-sole="beta" value="0.5" step="0.05" min="0" max="1"></div>
+    <div class="param"><span>Deformación máxima</span><input type="number" data-sole="strain_max" value="0.35" step="0.01" min="0.1" max="0.6"></div>
+    <div class="param"><span>Soporte del arco</span><input type="number" data-sole="arch_support" value="0.6" step="0.05" min="0" max="1.5"></div>
+    <div class="param"><span>Rigidez en la línea MTF</span><input type="number" data-sole="mtp_flex" value="0.7" step="0.05" min="0.2" max="1"></div>
+    <div class="hint">ε = ε_ref·(P/P_ref)^β · E* = P/ε · ρ̄ = (E*/(C·Es))^(1/n) (Gibson–Ashby, C y n por FEA); Es desde la dureza Shore A (Gent).</div>
+  </section>
+
+  <section>
+    <div class="param"><span>Resolución</span><select id="sole-res"><option value="borrador">Borrador (0,6 mm)</option><option value="normal" selected>Normal (0,4 mm)</option><option value="fino">Fina (0,3 mm)</option></select></div>
+    <button class="btn wide primary" id="sole-generate">▶ Generar suela</button>
+    <button class="btn small" id="sole-reset">Valores por defecto</button>
+  </section>
+</aside>
+
+<div id="center">
+  <div id="toolbar">
+    <select id="sole-show-side"><option value="derecho">Pie derecho</option><option value="izquierdo">Pie izquierdo</option></select>
+    <span class="sep"></span>
+    <span id="sole-tools">
+      <label><input type="checkbox" data-layer="traccion" checked> Tracción</label>
+      <label><input type="checkbox" data-layer="pared" checked> Pared</label>
+      <label><input type="checkbox" data-layer="anillo" checked> Anillo de pegado</label>
+      <label><input type="checkbox" data-layer="cubierta" checked> Cubierta</label>
+      <label><input type="checkbox" data-layer="lattice" checked> Lattice</label>
+      <button class="btn small" id="only-lattice" title="Oculta todas las capas que recubren el relleno">Ver solo el relleno</button>
+      <button class="btn small" id="sole-design-btn">Mapa de diseño</button>
+    </span>
+    <span class="sep"></span>
+    <button class="btn small" data-sview="top">Superior</button>
+    <button class="btn small" data-sview="bottom">Inferior</button>
+    <button class="btn small" data-sview="side">Lateral</button>
+    <button class="btn small" data-sview="persp">Perspectiva</button>
+  </div>
+  <div id="sole-canvas-wrap">
+    <canvas id="gl-sole"></canvas>
+    <div id="sole-empty">Genere la suela para verla aquí.</div>
+  </div>
+  <div id="sole-design-wrap" hidden><img id="sole-design" alt=""></div>
+</div>
+
+<aside id="right">
+  <section>
+    <h2>Descargas</h2>
+    <div class="exports" id="sole-exports"><div class="hint">Genere primero la suela.</div></div>
+    <div class="hint">Los archivos se exportan en inglés. «STL imprimible» es la suela completa y estanca para el laminador; las capas sirven para inspeccionar.</div>
+  </section>
+  <section><h2>Informe</h2><div id="sole-report"><div class="hint">Sin resultados todavía.</div></div></section>
+</aside>
+</main>
+<script type="module" src="/static/sole.js"></script>
+</body>
+</html>

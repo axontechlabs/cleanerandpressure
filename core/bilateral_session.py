@@ -239,6 +239,31 @@ class BilateralSession:
         self.sole_csv_feet = feet
         return {"sides": [s for s in SIDES if s in feet], "cells": {s: int(len(f.xy)) for s, f in feet.items()}}
 
+    def sole_state(self) -> dict:
+        return {"reports": {s: r.report for s, r in getattr(self, "soles", {}).items()},
+                "csv_sides": sorted(getattr(self, "sole_csv_feet", {}).keys())}
+
+    def export_sole_zip(self, side: str) -> bytes:
+        """Todo lo de la suela (STL imprimible, STL de cada capa, mapa de diseño e informe) en un ZIP."""
+        import io
+        import zipfile
+        from .sole import LAYER_EN, LAYERS, SoleError
+        sides = [s for s in SIDES if s in getattr(self, "soles", {})] if side in ("ambos", "both") else [side]
+        if not sides:
+            raise SoleError("Genere primero la suela.")
+        en = {"izquierdo": "left", "derecho": "right"}
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for s in sides:
+                self.sole(s)
+                n = en[s]
+                z.writestr(f"sole_{n}_printable.stl", self.export_sole(s, "printable"))
+                for k in LAYERS:
+                    z.writestr(f"sole_{n}_{LAYER_EN[k]}.stl", self.export_sole(s, k))
+                z.writestr(f"sole_{n}_design.png", self.export_sole(s, "design"))
+                z.writestr(f"sole_{n}_report.json", self.export_sole(s, "json"))
+        return buf.getvalue()
+
     def sole(self, side: str):
         from .sole import SoleError
         r = getattr(self, "soles", {}).get(side)
