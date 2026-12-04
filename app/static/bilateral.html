@@ -86,6 +86,7 @@
       <div class="param"><span>Centro de masas, anteroposterior</span><input type="number" id="com_y" value="32" step="1" min="5" max="85"><small>% pie</small></div>
       <div class="hint">Proyección horizontal del centro de masas (p. ej. de una plataforma de fuerzas o una foto con plomada). El reparto I/D resulta del equilibrio de momentos.</div>
     </div>
+    <div class="param"><span>Talla de calzado habitual (EU)</span><input type="number" id="person-size" min="30" max="50" step="0.5" placeholder="para la suela"></div>
   </section>
 
   <section>
@@ -134,6 +135,12 @@
     <button class="btn wide" id="ai-cut" disabled>Repetir la revisión del corte</button>
     <button class="btn wide" id="ai-pressure" disabled>Repetir la revisión de la presión</button>
     <div id="ai-log"></div>
+  </section>
+  <section id="sole-entry">
+    <h2>6 · Suela paramétrica</h2>
+    <div class="hint" id="sole-entry-hint">Cuando termine la simulación, la limpieza y el mapa de presión de esta sesión quedan listos para diseñar la suela de cada pie.</div>
+    <a class="btn wide primary off" id="to-sole" href="/suela">Entrar en modo suela paramétrica →</a>
+    <div class="hint"><a href="/suela" id="to-sole-free">Abrir sin simulación (CSV de presiones o pie genérico)</a></div>
   </section>
 </aside>
 

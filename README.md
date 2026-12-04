@@ -147,6 +147,30 @@ indica y no lo presenta como válido. *Archivo original intacto* descarga la cop
 - Los archivos de resultados (mapas PNG, CSV, JSON y STL) se exportan **en inglés**; la interfaz
   sigue en castellano.
 
+## Suela paramétrica (relleno lattice zonificado)
+
+Desde el modo bilateral (sección **6**) o en `/suela`, el **modo suela paramétrica** genera la suela de cada pie para
+imprimirla en MSLA (resina flexible F39):
+
+- **Talla:** pide la talla de calzado (EU) que suele usar la persona y escala la suela de
+  referencia según el sistema París y la gradación de anchura.
+- **Relleno:** la celda lattice de cada zona sale de la anatomía del pie simulado (talón:
+  diamante; mediopié: BCC + montantes; cabezas metatarsianas: giroide; dedos: BCC). La densidad
+  de cada punto sale del mapa de presión, a través de una deformación objetivo y de la ley de
+  Gibson–Ashby, con constantes calibradas por elementos finitos.
+- **Capas:** la suela queda cerrada (piso de tracción, pared lateral, anillo de pegado macizo y
+  cubierta superior con ventanas de drenaje). Cada capa se puede ocultar en la vista 3D para ver
+  el relleno.
+- **Salidas:** STL imprimible estanco, STL por capas, mapa de diseño e informe.
+- **Modo suela paramétrica** (`/suela`): al terminar *Simular bipedestación bilateral* se activa
+  *Entrar en modo suela paramétrica →*. Esa página genera la suela con la limpieza y el mapa de
+  presión de la sesión y permite cambiar todos los parámetros, ver cada capa y descargarlo todo
+  (STL imprimible, capas, mapa de diseño, informe o un ZIP). El CSV de presiones exportado también
+  basta para generarla más tarde.
+
+Línea de órdenes: `python cli_sole.py --talla 41 [--csv bilateral_pressures.csv]`.
+Detalles y relaciones matemáticas: [docs/SUELA.md](docs/SUELA.md).
+
 ## Corte de plantilla y revisión por IA
 
 - **Tipo de corte** (Parámetros → Segmentación y corte de plantilla): `plantilla` (por defecto) o

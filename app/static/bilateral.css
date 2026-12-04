@@ -35,3 +35,23 @@ table.tissue input { width: 48px; padding: 2px 6px; }
 #report .hi { color: var(--warn); }
 #report h3 .tag { margin-right: 6px; }
 [hidden] { display: none !important; }
+/* suela paramétrica */
+#sole-tools label { color: var(--muted); font-size: 12px; margin: 0 4px; white-space: nowrap; }
+#sole-tools select { margin-right: 6px; }
+#sole-design-wrap { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; background: #fff; }
+#sole-design { max-width: 100%; max-height: 100%; object-fit: contain; }
+#sole-panel details { margin: 6px 0; }
+#sole-panel summary { cursor: pointer; color: var(--muted); }
+#sole-report table td { padding: 1px 3px; font-variant-numeric: tabular-nums; }
+#sole-report .warn { color: var(--warn); }
+#sole-tools:not([hidden]) { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+a.btn.off { opacity: .4; pointer-events: none; }
+#to-sole { display: block; text-align: center; text-decoration: none; margin-top: 6px; }
+#sole-entry .hint a { color: var(--accent); }
+/* página del modo suela */
+#sole-canvas-wrap { flex: 1; min-height: 0; display: flex; position: relative; }
+#sole-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #6d7583; pointer-events: none; text-align: center; padding: 20px; }
+.src-box { border-left: 3px solid var(--line); padding: 6px 8px; background: var(--panel2); border-radius: 4px; margin: 6px 0; }
+.src-box.ok { border-left-color: var(--ok); }
+.src-box.warn { border-left-color: var(--warn); }
+#sole-exports h3 { margin: 8px 0 4px; font-size: 12px; color: var(--muted); }

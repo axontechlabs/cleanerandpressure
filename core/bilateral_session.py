@@ -338,6 +338,102 @@ class BilateralSession:
                     z.writestr(f"loaded_foot_{EN_SIDE[s]}_stance_frame.stl", self.export_loaded(s))
         return buf.getvalue()
 
+    # ------------------------------------------------------------------ suela paramétrica
+    def generate_soles(self, size_eu: float, sides=SIDES, params: dict | None = None, foot_source: str = "auto",
+                       log=None) -> dict:
+        """Suela paramétrica de cada pie (ver ``core/sole.py``).
+
+        ``foot_source``: «simulacion» (exige la simulación), «generico» o «auto» (la simulación si
+        existe; si no, el pie genérico)."""
+        from .sole import SoleError, SoleParams, foot_from_session, generate
+        prm = SoleParams.from_dict({**(params or {}), "size_eu": size_eu})
+        if not hasattr(self, "soles"):
+            self.soles = {}
+        csv_feet = getattr(self, "sole_csv_feet", {})
+        out = {}
+        for s in sides:
+            if foot_source == "csv":
+                if s not in csv_feet:
+                    raise SoleError(f"El CSV cargado no tiene el pie {s}.")
+                foot = csv_feet[s]
+            elif foot_source == "generico":
+                foot = None
+            elif self.result is not None:
+                foot = foot_from_session(self, s)         # limpieza + mapa de presión de esta sesión
+            elif foot_source == "auto" and s in csv_feet:
+                foot = csv_feet[s]
+            elif foot_source == "auto":
+                foot = None
+            else:
+                raise SoleError("Simule primero la bipedestación (o cargue un CSV de presiones).")
+            res = generate(foot, s, prm, log=log or (lambda *a: None))
+            self.soles[s] = res
+            out[s] = res.report
+        return out
+
+    def load_sole_csv(self, data: bytes) -> dict:
+        """CSV de presiones exportado antes: permite generar la suela sin repetir la simulación."""
+        from .sole import SoleError, foot_from_csv
+        feet = {}
+        for s in SIDES:
+            try:
+                feet[s] = foot_from_csv(data, s)
+            except SoleError:
+                pass
+            except (KeyError, ValueError) as e:
+                raise SoleError(f"El CSV no tiene el formato de «Presiones (CSV)»: {e}") from e
+        if not feet:
+            raise SoleError("El CSV no contiene celdas de ningún pie.")
+        self.sole_csv_feet = feet
+        return {"sides": [s for s in SIDES if s in feet], "cells": {s: int(len(f.xy)) for s, f in feet.items()}}
+
+    def sole_state(self) -> dict:
+        return {"reports": {s: r.report for s, r in getattr(self, "soles", {}).items()},
+                "csv_sides": sorted(getattr(self, "sole_csv_feet", {}).keys())}
+
+    def export_sole_zip(self, side: str) -> bytes:
+        """Todo lo de la suela (STL imprimible, STL de cada capa, mapa de diseño e informe) en un ZIP."""
+        import io
+        import zipfile
+        from .sole import LAYER_EN, LAYERS, SoleError
+        sides = [s for s in SIDES if s in getattr(self, "soles", {})] if side in ("ambos", "both") else [side]
+        if not sides:
+            raise SoleError("Genere primero la suela.")
+        en = {"izquierdo": "left", "derecho": "right"}
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for s in sides:
+                self.sole(s)
+                n = en[s]
+                z.writestr(f"sole_{n}_printable.stl", self.export_sole(s, "printable"))
+                for k in LAYERS:
+                    z.writestr(f"sole_{n}_{LAYER_EN[k]}.stl", self.export_sole(s, k))
+                z.writestr(f"sole_{n}_design.png", self.export_sole(s, "design"))
+                z.writestr(f"sole_{n}_report.json", self.export_sole(s, "json"))
+        return buf.getvalue()
+
+    def sole(self, side: str):
+        from .sole import SoleError
+        r = getattr(self, "soles", {}).get(side)
+        if r is None:
+            raise SoleError(f"Genere primero la suela del pie {side}.")
+        return r
+
+    def export_sole(self, side: str, what: str = "printable", fmt: str = "stl") -> bytes:
+        from .mesh_io import export_bytes
+        from .sole import LAYERS, SoleError, design_png
+        r = self.sole(side)
+        if what == "printable":
+            return export_bytes(r.printable, fmt)
+        if what in LAYERS:
+            return export_bytes(r.layers[what], fmt)
+        if what == "design":
+            return design_png(r)
+        if what == "json":
+            from .bilateral import result_json
+            return result_json({"sole": r.report, "parameters": r.params})
+        raise SoleError("Exportación de suela desconocida.")
+
     def state(self) -> dict:
         return {
             "files": {s: self.pipes[s].name for s in SIDES},
@@ -345,6 +441,7 @@ class BilateralSession:
             "placed": bool(self.placements),
             "simulated": self.result is not None,
             "side_check": getattr(self, "_side_check", {}),
+            "soles": sorted(getattr(self, "soles", {}).keys()),
         }
 
 

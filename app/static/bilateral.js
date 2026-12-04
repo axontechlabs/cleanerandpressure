@@ -140,6 +140,14 @@ function updateSplit() {
 // ------------------------------------------------------------------ estado e interfaz
 function refreshButtons() {
   const st = S.state || {};
+  const toSole = document.getElementById('to-sole');
+  if (toSole) {
+    toSole.classList.toggle('off', !st.simulated);
+    const h = document.getElementById('sole-entry-hint');
+    if (h) h.textContent = st.simulated
+      ? 'Limpieza y mapa de presión listos: entre en el modo suela para generarla (también se puede descargar).'
+      : 'Cuando termine la simulación, la limpieza y el mapa de presión de esta sesión quedan listos para diseñar la suela de cada pie.';
+  }
   const files = st.files || {};
   const both = files.izquierdo && files.derecho;
   const processed = st.processed || {};
@@ -418,8 +426,8 @@ async function afterSimulation(rep) {
   await loadMeshes(); await paintPressure(); setTab('map');
   const g = rep.global, ia = rep.ia;
   const grade = ia && ia.grade !== null && ia.grade !== undefined ? ` · nota IA ${fmt(ia.grade)}` : '';
-  status(`Equilibrio: ${fmt(g.feet_force_N, 1)} N = m·g · reparto ${fmt(g.split_left_pct)} / ${fmt(g.split_right_pct)} % · máx. ${fmt(g.peak_kPa, 0)} kPa${grade}`,
-    (rep.warnings || []).length ? 'warn' : 'ok');
+  status(`Equilibrio: ${fmt(g.feet_force_N, 1)} N = m·g · reparto ${fmt(g.split_left_pct)} / ${fmt(g.split_right_pct)} % · máx. ${fmt(g.peak_kPa, 0)} kPa${grade}`
+    + ' · listo para el modo suela paramétrica (sección 6)', (rep.warnings || []).length ? 'warn' : 'ok');
 }
 
 function swapFeet() {
@@ -437,6 +445,12 @@ function swapFeet() {
 }
 
 function wire() {
+  // la talla habitual se recuerda para el modo suela
+  const ps = document.getElementById('person-size');
+  if (ps) {
+    try { ps.value = localStorage.getItem('axon_sole_size') || ''; } catch (e) { /* sin almacenamiento */ }
+    ps.addEventListener('input', () => { try { localStorage.setItem('axon_sole_size', ps.value); } catch (e) { /* */ } });
+  }
   for (const s of SIDES) $(`#file-${s}`).addEventListener('change', (e) => { if (e.target.files[0]) upload(s, e.target.files[0]); e.target.value = ''; });
   $('#sample').onclick = () => busy('Generando pareja sintética', async () => {
     const d = await api('/api/bi/sample', null); S.state = d.state; S.report = null; S.placement = null;

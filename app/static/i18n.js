@@ -9,6 +9,23 @@
   'use strict';
   const D = {
     // ---- cabecera, navegación y generales
+    // ---- suela paramétrica
+    'Suela paramétrica': 'Parametric sole', 'Suela paramétrica · AxonTech': 'Parametric sole · AxonTech',
+    '← Simulación bilateral': '← Bilateral simulation', 'Suela paramétrica →': 'Parametric sole →',
+    '6 · Suela paramétrica': '6 · Parametric sole', 'Entrar en modo suela paramétrica →': 'Enter parametric sole mode →',
+    'Abrir sin simulación (CSV de presiones o pie genérico)': 'Open without simulation (pressure CSV or generic foot)',
+    'Talla de calzado habitual (EU)': 'Usual shoe size (EU)', 'Talla habitual (EU)': 'Usual size (EU)',
+    '1 · Pie de diseño': '1 · Design foot', '2 · Talla y pies': '2 · Size and feet',
+    '3 · Capas que recubren el relleno': '3 · Layers covering the infill', '4 · Lattice': '4 · Lattice',
+    '5 · Material y ley de rigidez': '5 · Material and stiffness law', 'Generar suela': 'Generate sole',
+    '▶ Generar suela': '▶ Generate sole', 'Valores por defecto': 'Defaults', 'Descargas': 'Downloads',
+    'Tracción': 'Outsole', 'Pared': 'Sidewall', 'Anillo de pegado': 'Glue ring', 'Cubierta': 'Top skin',
+    'Ver solo el relleno': 'Show infill only', 'Mapa de diseño': 'Design map', 'Pie derecho': 'Right foot',
+    'Pie izquierdo': 'Left foot', 'Cubierta superior': 'Top skin', 'Perforada (drenaje)': 'Perforated (drainage)',
+    'Abierta': 'Open', 'Cerrada': 'Closed', 'Piso de tracción (mm)': 'Outsole (mm)', 'Pared lateral (mm)': 'Sidewall (mm)',
+    'Pie genérico (sin escaneo)': 'Generic foot (no scan)', 'CSV de presiones cargado': 'Loaded pressure CSV',
+    'Limpieza + presión (sesión)': 'Cleaning + pressure (session)', 'Genere la suela para verla aquí.': 'Generate the sole to see it here.',
+    'Genere primero la suela.': 'Generate the sole first.', '⬇ STL imprimible': '⬇ Printable STL',
     'Procesador de mallas plantares': 'Plantar mesh processor', 'Simulación bilateral': 'Bilateral simulation',
     'Simulación bilateral · AxonTech': 'Bilateral simulation · AxonTech', '← Limpieza de un pie': '← Single-foot cleaning',
     'Modo bilateral (dos pies) →': 'Bilateral mode (two feet) →', 'Cargar STL…': 'Load STL…',
