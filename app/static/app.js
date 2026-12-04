@@ -1,4 +1,5 @@
 import { Viewer, V3 } from './viewer.js';
+import { runJob } from './live.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -66,7 +67,8 @@ const S = { state: null, labels: null, manual: null, adj: null, tool: 'nav', und
 
 // ------------------------------------------------------------------ utilidades
 function setStatus(text, cls = 'idle') { const el = $('#status'); el.textContent = text; el.className = cls; el.title = text; }
-const fmt = (x, d = 2) => (x === null || x === undefined || Number.isNaN(x)) ? '–' : (typeof x === 'number' ? (Number.isInteger(x) ? x.toLocaleString('es') : x.toFixed(d)) : String(x));
+const loc = () => (window.AX_I18N ? window.AX_I18N.locale : 'es-ES');
+const fmt = (x, d = 2) => (x === null || x === undefined || Number.isNaN(x)) ? '–' : (typeof x === 'number' ? (Number.isInteger(x) ? x.toLocaleString(loc()) : x.toFixed(d)) : String(x));
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 
 async function api(path, { method = 'POST', json = undefined, body = undefined } = {}) {
@@ -265,7 +267,7 @@ async function afterLoad(res) {
   S.manual = new Uint8Array(viewer.meshes.get('original').nF);
   setView('top'); fitAll();
   const w = res.report.warnings || [];
-  return w.length ? { text: 'STL cargado. ' + w[0], cls: 'warn' } : 'STL cargado: ' + res.report.faces.toLocaleString('es') + ' caras';
+  return w.length ? { text: 'STL cargado. ' + w[0], cls: 'warn' } : 'STL cargado: ' + res.report.faces.toLocaleString(loc()) + ' caras';
 }
 function uploadFile(file) {
   run('Cargando ' + file.name, async () => afterLoad(await api('/api/upload?name=' + encodeURIComponent(file.name), { body: await file.arrayBuffer() })));
@@ -291,7 +293,7 @@ const OPS = {
   extract: () => run('Eliminando geometría no deseada', async () => {
     const r = await api('/api/extract', { body: S.labels });
     await syncStages(r.state, 'segmentado');
-    return `Planta aislada: ${r.report.faces.toLocaleString('es')} caras`;
+    return `Planta aislada: ${r.report.faces.toLocaleString(loc())} caras`;
   }),
   cut: () => run('Recortando y generando el contorno', async () => {
     const planes = [...S.planes];
@@ -310,7 +312,7 @@ const OPS = {
   solid: () => run('Creando el sólido', async () => {
     const r = await api('/api/solid', { json: { params: getParams('solid') } });
     await syncStages(r.state, 'solido');
-    return `Sólido creado (${r.report.faces.toLocaleString('es')} caras). Valídelo antes de exportar`;
+    return `Sólido creado (${r.report.faces.toLocaleString(loc())} caras). Valídelo antes de exportar`;
   }),
   validate: () => run('Validando', async () => {
     const r = await api('/api/validate'); S.state = r.state;
@@ -323,16 +325,21 @@ const OPS = {
 // ------------------------------------------------------------------ revisión por IA
 function aiCut() {
   run('La IA está revisando el corte (puede tardar 1–3 min)', async () => {
-    const r = await api('/api/ai/cut', { json: { rounds: Number($('#ai-rounds').value) || 6,
-      segment: getParams('segment'), cut: getParams('cut'), planes: [...S.planes] } });
-    if (r.report.final_params) { setParams('segment', r.report.final_params.segment); setParams('cut', r.report.final_params.cut); }
+    const r = await runJob('/api/job/ai_cut', { rounds: Number($('#ai-rounds').value) || 6,
+      segment: getParams('segment'), cut: getParams('cut'), smooth: getParams('smooth'), planes: [...S.planes] },
+    { host: $('#center'), title: 'Revisión del corte' });
+    if (r.report.final_params) {
+      setParams('segment', r.report.final_params.segment); setParams('cut', r.report.final_params.cut);
+      if (r.report.final_params.smooth) setParams('smooth', r.report.final_params.smooth);
+    }
     await fetchLabels();
     await syncStages(r.state, 'segmentado'); paintLabels();
     $('#ai-views').href = '/api/cut_views.png?t=' + Date.now(); $('#ai-views').hidden = false;
     const h = r.report.history || [], last = h[h.length - 1] || {};
     const v = r.report.validacion;
-    const msg = `IA (${h.length} ronda/s): ${last.diagnosis || ''}`;
-    return { text: msg + (v && !v.valid ? ' · sólido NO válido' : ''), cls: last.verdict === 'correcto' && v && v.valid ? 'ok' : 'warn' };
+    const g = r.report.grade;
+    const msg = `IA (${h.length} ronda/s${g !== null && g !== undefined ? ` · nota ${g.toFixed(1)}` : ''}): ${last.diagnosis || ''}`;
+    return { text: msg + (v && !v.valid ? ' · sólido NO válido' : ''), cls: r.report.approved && v && v.valid ? 'ok' : 'warn' };
   });
 }
 
@@ -340,10 +347,13 @@ function autoAll() {
   const noAi = $('#ai-off').checked;
   run(noAi ? 'Procesamiento automático' : 'Procesamiento automático: la IA revisa y reajusta el corte (1–4 min)', async () => {
     const planes = [...S.planes];
-    const r = await api('/api/auto', { json: { segment: getParams('segment'), cut: getParams('cut'), smooth: getParams('smooth'),
+    const r = await runJob('/api/job/auto', { segment: getParams('segment'), cut: getParams('cut'), smooth: getParams('smooth'),
       solid: getParams('solid'), planes, manual_b64: manualB64(), resegment: true,
-      sin_ia: noAi, rounds: Number($('#ai-rounds').value) || 6 } });
-    if (r.report.ia && r.report.ia.final_params) { setParams('segment', r.report.ia.final_params.segment); setParams('cut', r.report.ia.final_params.cut); }
+      sin_ia: noAi, rounds: Number($('#ai-rounds').value) || 6 }, { host: $('#center'), title: 'Procesamiento con revisión por IA', live: !noAi });
+    if (r.report.ia && r.report.ia.final_params) {
+      setParams('segment', r.report.ia.final_params.segment); setParams('cut', r.report.ia.final_params.cut);
+      if (r.report.ia.final_params.smooth) setParams('smooth', r.report.ia.final_params.smooth);
+    }
     await fetchLabels();
     await syncStages(r.state, 'segmentado'); paintLabels();
     if (r.report.ia) { $('#ai-views').href = '/api/cut_views.png?t=' + Date.now(); $('#ai-views').hidden = false; }
@@ -512,7 +522,7 @@ function groupAt(x, y, keep) {
   }
   for (let f = 0; f < seen.length; f++) if (seen[f]) setFace(f, keep ? 1 : 0, keep ? 1 : 2, rec);
   paintLabels(); commit(rec);
-  setStatus(`${rec.size.toLocaleString('es')} caras marcadas para ${keep ? 'conservar' : 'eliminar'}`, 'ok');
+  setStatus(`${rec.size.toLocaleString(loc())} caras marcadas para ${keep ? 'conservar' : 'eliminar'}`, 'ok');
 }
 
 // ------------------------------------------------------------------ plano de corte
@@ -621,3 +631,4 @@ function bindUI() {
 }
 
 buildParams(); bindUI(); renderStages(); updateButtons();
+window.addEventListener('ax-langchange', () => { renderReport(); renderStages(); });

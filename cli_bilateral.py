@@ -8,14 +8,18 @@ Uso:
   python cli_bilateral.py izq.stl der.stl --peso 70 --estatura 165 --caida-navicular 7 -o salida/
   python cli_bilateral.py izq.stl der.stl --peso 70 --sin-ia -o salida/   # sin la revisión por IA (pruebas)
 
-Escribe en la carpeta de salida: los dos STL limpios (independientes, en el marco de su
-archivo), el mapa bilateral y los individuales en PNG, el CSV de presiones y el JSON de
-resultados. Código de salida 0 si todo es válido, 2 si algún sólido no es válido, 1 si hay error.
+Escribe en la carpeta de salida el paquete alineado (todo en mm y en los mismos ejes): los dos
+STL limpios en el marco de cada pie (= x_local_mm, y_local_mm del CSV) y en el del archivo
+original, ambos pies en el marco de la postura (= x_mm, y_mm del CSV y de los PNG), los STL en
+carga, el mapa bilateral y los individuales en PNG, el CSV de presiones, el JSON de resultados,
+coordinate_frames.json y README_coordinate_frames.md. Código de salida 0 si todo es válido, 2 si algún sólido no es válido, 1 si hay error.
 """
 from __future__ import annotations
 
 import argparse
+import io
 import json
+import zipfile
 
 EN = {"izquierdo": "left", "derecho": "right", "bilateral": "bilateral", "ambos": "both"}
 import sys
@@ -70,8 +74,6 @@ def main(argv=None) -> int:
             print(f"Pie {side}: {'válido' if r['valid'] else 'NO VÁLIDO'} ({r['seconds']} s)")
         if not all(r["valid"] for r in proc.values()):
             return 2
-        for side in ("izquierdo", "derecho"):
-            (out / f"foot_{EN[side]}_clean.stl").write_bytes(s.export_stl(side))
         stance = {"heel_separation": a.separacion, "height_cm": a.estatura, "toe_out_left": a.apertura[0], "toe_out_right": a.apertura[1],
                   "load_point": a.linea_carga / 100.0, **cfg.get("postura", {})}
         sim = {"mass": a.peso, "split_left": a.reparto_izquierdo, "load_point": a.linea_carga / 100.0,
@@ -87,12 +89,10 @@ def main(argv=None) -> int:
                                                    f"{json.dumps(e['changes'], ensure_ascii=False)}"))
             rep = s.report()
             print(f"IA: {ia['usage']['calls']} llamada(s) ({ia['model']})")
-        for w in ("bilateral", "izquierdo", "derecho"):
-            (out / f"pressure_map_{EN[w]}.png").write_bytes(s.map_png(w))
-        (out / "bilateral_pressures.csv").write_bytes(s.export_csv())
-        (out / "bilateral_results.json").write_bytes(s.export_json())
-        for side in ("izquierdo", "derecho", "ambos"):
-            (out / f"loaded_foot_{EN[side]}.stl").write_bytes(s.export_loaded(side))
+        # todo después de la simulación final: los STL usan los mismos marcos que el CSV y los PNG
+        with zipfile.ZipFile(io.BytesIO(s.export_package())) as z:
+            z.extractall(out)
+        (out / "loaded_foot_both_stance_frame.stl").write_bytes(s.export_loaded("ambos"))
         g = rep["global"]
         print(f"Peso {g['weight_N']:.1f} N · pies {g['feet_force_N']:.1f} N · reparto I/D "
               f"{g['split_left_pct']:.1f}/{g['split_right_pct']:.1f} % · máx. {g['peak_kPa']:.0f} kPa · "

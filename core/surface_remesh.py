@@ -185,12 +185,19 @@ def _fix_pinches(cells: np.ndarray) -> np.ndarray:
     return c
 
 
-def remesh_heightfield(mesh: Mesh, params: ContourParams | None = None, context: Mesh | None = None) -> dict:
+def remesh_heightfield(mesh: Mesh, params: ContourParams | None = None, context: Mesh | None = None,
+                       toe_weight=None) -> dict:
     """Reconstruye la superficie (marco canónico) como malla de campo de alturas con contorno limpio.
 
     ``context`` (opcional) es geometría real del escaneo contigua a la selección (el borde que
     quedó fuera por pendiente o por un plano de corte). Solo se usa para dar altura a la
     estrecha banda exterior al contorno, de modo que el borde siga la superficie medida.
+
+    ``toe_weight`` (opcional, función xy → 0..1) marca la zona de los dedos. Ahí el contorno sigue
+    el escaneo tal cual: no se cierran las muescas entre dedos ni se rellenan los huecos (salvo
+    poros de pocos mm² del sensor), ni se redondea el perfil; así no se inventa superficie en las
+    comisuras. En las celdas con varias capas (paredes casi verticales de las comisuras) se toma
+    la media en lugar de la capa exterior, para no rellenar el fondo del surco.
     """
     p = params or ContourParams()
     warnings: list[str] = []
@@ -210,6 +217,12 @@ def remesh_heightfield(mesh: Mesh, params: ContourParams | None = None, context:
     zmean = r["zsum"] / np.maximum(r["count"], 1)
     spread = np.where(covered, r["zmax"] - r["zmin"], 0.0)
     multi = spread > 2.0 * p.layer_tol
+    toe = None
+    if toe_weight is not None:
+        gx0, gy0 = grid.node_xy()
+        GX, GY = np.meshgrid(gx0, gy0, indexing="ij")
+        toe = np.asarray(toe_weight(np.stack([GX.ravel(), GY.ravel()], 1)), float).reshape(GX.shape) > 0.5
+        multi = multi & ~toe
     z0 = np.where(multi, r["zmax"], zmean)
     z0[~covered] = np.nan
 
@@ -228,12 +241,32 @@ def remesh_heightfield(mesh: Mesh, params: ContourParams | None = None, context:
         m = ndimage.binary_opening(m, structure=np.ones((3, 3), dtype=bool))
     if p.contour_inset > 0:
         m = ndimage.binary_erosion(m, structure=_disk(p.contour_inset / res))
+    toe_info = None
+    if toe is not None and toe.any():
+        # dedos: la huella del escaneo tal cual; solo poros diminutos (≤ 4 mm²) y celdas sueltas
+        mt, pores = _fill_holes(covered, 4.0 / cell_area)
+        mt = ndimage.binary_opening(mt, structure=np.ones((2, 2), dtype=bool))
+        # solo se quitan los escalones de celda del borde (σ 0,8 mm): las muescas entre dedos, de
+        # varios milímetros, no se cierran, y el borde nunca crece más de una celda sobre el escaneo
+        mt = ndimage.gaussian_filter(mt.astype(np.float32), 0.8 / res) > 0.5
+        mt = mt & ndimage.binary_dilation(covered, structure=np.ones((3, 3), dtype=bool))
+        before_toe = m & toe & ~covered
+        m = np.where(toe, mt, m)
+        toe_info = {"pores_filled": len(pores), "pores_area": float(sum(pores) * cell_area),
+                    "invented_area_avoided": float(before_toe.sum() * cell_area)}
     m, dropped_nodes = _largest(m)
     if not m.any():
         raise ValueError("La región seleccionada es demasiado pequeña o estrecha para generar un contorno.")
 
     cells = m[:-1, :-1] & m[1:, :-1] & m[:-1, 1:] & m[1:, 1:]
-    cells, hs2 = _fill_holes(cells, max_cells)
+    if toe is not None:
+        tc = toe[:-1, :-1] & toe[1:, 1:]
+        big, hs_big = _fill_holes(cells, max_cells)
+        small, _ = _fill_holes(cells, 4.0 / cell_area)
+        cells = np.where(tc, small, big)
+        hs2 = hs_big
+    else:
+        cells, hs2 = _fill_holes(cells, max_cells)
     cells = _fix_pinches(cells)
     cells, dropped_cells = _largest(cells)
     cells = _fix_pinches(cells)
@@ -248,6 +281,13 @@ def remesh_heightfield(mesh: Mesh, params: ContourParams | None = None, context:
     # ---- alturas: datos reales + carenado biarmónico donde faltan
     unknown = mv & ~covered
     zf = inpaint_biharmonic(z0, covered, unknown)
+    toe_real = None
+    if toe is not None and context is not None and context.n_faces and (unknown & toe).any():
+        # dedos: los poros se rellenan con la superficie real del escaneo (paredes de las comisuras que
+        # la segmentación dejó fuera por pendiente), no con una interpolación
+        rc0 = rasterize(context.triangles, grid)
+        toe_real = unknown & toe & (rc0["count"] > 0)
+        zf[toe_real] = (rc0["zsum"] / np.maximum(rc0["count"], 1))[toe_real]
     valid = covered | unknown
     band = ndimage.binary_dilation(mv, structure=np.ones((3, 3), dtype=bool), iterations=3) & ~valid
     zplane = extrapolate_planes(zf, valid, band)
@@ -392,4 +432,12 @@ def remesh_heightfield(mesh: Mesh, params: ContourParams | None = None, context:
         "footprint_area": float(cells.sum() * cell_area),
         "warnings": warnings,
     }
+    if toe is not None:
+        tz = toe[:-1, :-1] & toe[1:, 1:]
+        ti = toe_info or {}
+        real = toe_real if toe_real is not None else np.zeros_like(unknown)
+        ti["from_scan_context_area"] = float(real.sum() * cell_area)
+        ti["interpolated_area"] = float((unknown & toe & ~real).sum() * cell_area)
+        ti["footprint_area"] = float((cells & tz).sum() * cell_area)
+        info["dedos"] = ti
     return {"mesh": out, "info": info, "support": support, "grid": grid, "zext": zext}

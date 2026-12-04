@@ -1494,8 +1494,15 @@ def result_json(result: dict, extra: dict | None = None) -> bytes:
     return json.dumps(clean(data), ensure_ascii=False, indent=2).encode("utf-8")
 
 
-def face_pressure(result: dict, foot_world: Mesh, side: str) -> np.ndarray:
-    """Presión en el centroide de cada cara de la planta colocada (para colorear el 3D)."""
+def face_pressure(result: dict, foot_world: Mesh, side: str, corners: bool = False) -> np.ndarray:
+    """Presión en cada cara de la planta colocada (para colorear el 3D).
+
+    Con ``corners``, en los tres vértices de cada cara (n_caras × 3): el visor interpola el color
+    dentro de la cara y el borde de la zona de contacto sale continuo, sin dientes de celda.
+    """
     arr = result["_arrays"]
     grid: Grid = arr["grid"]
+    if corners:
+        pts = foot_world.triangles.reshape(-1, 3)[:, :2]
+        return grid.sample_bilinear(arr["pressure"][side], pts).reshape(-1, 3)
     return grid.sample_bilinear(arr["pressure"][side], foot_world.centroids[:, :2])

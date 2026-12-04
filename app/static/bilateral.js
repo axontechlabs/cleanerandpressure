@@ -1,5 +1,6 @@
 // Modo bilateral: dos escaneos, dos limpiezas independientes y una simulación conjunta.
 import { Viewer } from './viewer.js';
+import { runJob } from './live.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -15,7 +16,7 @@ const S = { state: null, report: null, placement: null, mapView: 'bilateral', ta
 
 // ------------------------------------------------------------------ utilidades
 const fmt = (v, d = 1) => (v === null || v === undefined || Number.isNaN(v)) ? '—'
-  : Number(v).toLocaleString('es-ES', { minimumFractionDigits: d, maximumFractionDigits: d });
+  : Number(v).toLocaleString(window.AX_I18N ? window.AX_I18N.locale : 'es-ES', { minimumFractionDigits: d, maximumFractionDigits: d });
 // Dónde ha fallado (archivo:línea), para poder diagnosticar cualquier error que llegue al usuario.
 function errWhere(e) {
   const m = String((e && e.stack) || '').match(/\/static\/([\w.-]+\.js)(?:\?[^:]*)?:(\d+)/);
@@ -103,13 +104,24 @@ function simParams() {
 }
 
 function aiLog(groups) {
+  // historial de la revisión por IA: nota de cada ronda, diagnóstico y cambios
   let h = '';
-  for (const [title, hist] of groups) {
-    h += `<h3>${title}</h3>` + (hist || []).map((e) => `<div class="hint"><b>Ronda ${e.round}: ${e.verdict || ''}</b> — ${e.diagnosis || ''}`
-      + `${JSON.stringify(e.changes || {}).length > 30 ? '<br>Cambios: ' + JSON.stringify(e.changes) : ''}${e.reverted ? '<br>(deshecho)' : ''}</div>`).join('');
+  for (const [title, ia] of groups) {
+    const hist = Array.isArray(ia) ? ia : ((ia || {}).history || []);
+    if (!hist.length) continue;
+    const extra = !Array.isArray(ia) && ia ? [ia.restored_round ? `se recupera la ronda ${ia.restored_round}` : '',
+      ia.grade !== undefined && ia.grade !== null ? `nota final ${fmt(ia.grade)}` : ''].filter(Boolean).join(' · ') : '';
+    h += `<h3>${title}</h3>${extra ? `<div class="hint">${extra}</div>` : ''}<div class="ai-hist">` + hist.map((e) => {
+      const g = e.grade ?? e.ai_grade;
+      const cls = g === null || g === undefined ? 'g-none' : g >= 9 ? 'g-ready' : g >= 7 ? 'g-good' : g >= 5 ? 'g-mid' : 'g-low';
+      const ch = Object.values(e.changes || {}).flatMap((o) => Object.entries(o || {}).map(([k, v]) => `${k} → ${typeof v === 'object' ? JSON.stringify(v) : v}`));
+      return `<div class="hint"><span class="grade ${cls}">${fmt(g)}</span> <b>Ronda ${e.round}</b>${e.verdict === 'correcto' ? ' · dado por bueno' : ''} — ${e.diagnosis || ''}`
+        + `${ch.length ? '<br>Cambios: ' + ch.join(' · ') : ''}${e.reverted ? '<br>(deshecho: empeoraba la cobertura)' : ''}</div>`;
+    }).join('') + '</div>';
   }
   $('#ai-log').innerHTML = h;
 }
+const liveHost = () => $('#center');
 function applySim(p) {
   for (const k of ['toe_flexor', 'toe_definition', 'toe_pulp_lift', 'toe_spread', 'spread', 'nonlinearity_scale', 'toe_max_flexion', 'arch_drop']) {
     if (p && p[k] !== undefined && p[k] !== null && $('#' + k)) $('#' + k).value = p[k];
@@ -145,14 +157,19 @@ function refreshButtons() {
   $('#simulate').disabled = !valid;
   $('#ai-cut').disabled = !both;
   $('#ai-pressure').disabled = !valid;
+  const frame = $('#ex-frame').value;
   for (const s of SIDES) {
     $(`#name-${s}`).textContent = files[s] || '—';
     const a = $(`#ex-${s}`);
     const ok = processed[s] && processed[s].valid;
     a.classList.toggle('off', !ok);
-    a.href = ok ? `/api/bi/export/${s}?fmt=stl` : '#';
+    a.href = ok ? `/api/bi/export/${s}?fmt=stl&frame=${frame}` : '#';
+  }
+  for (const [id, path] of [['#ex-clean-stance', '/api/bi/export/clean_stance?fmt=stl'], ['#ex-frames', '/api/bi/export/frames']]) {
+    $(id).classList.toggle('off', !valid); $(id).href = valid ? path : '#';
   }
   const sim = !!st.simulated;
+  $('#ex-package').classList.toggle('off', !sim); $('#ex-package').href = sim ? '/api/bi/export/package' : '#';
   for (const w of ['bilateral', ...SIDES]) {
     const a = $(`#ex-png-${w}`); a.classList.toggle('off', !sim); a.href = sim ? `/api/bi/map/${w}.png?download=1` : '#';
   }
@@ -174,14 +191,26 @@ function renderProcessing() {
       + ` · ${fmt(r.volume_cm3, 0)} cm³ · ${r.seconds} s`;
     if (r.ia && r.ia.history && r.ia.history.length) {
       const last = r.ia.history[r.ia.history.length - 1];
-      h += `<div class="hint">IA: ${r.ia.history.length} ronda(s) · ${last.verdict === 'correcto' ? 'corte dado por bueno' : 'última ronda: ' + (last.verdict || '')} — ${last.diagnosis || ''}</div>`;
+      const g = r.ia.grade;
+      h += `<div class="hint">IA: ${r.ia.history.length} ronda(s)${g !== null && g !== undefined ? ` · nota ${fmt(g)}` : ''} · ${last.verdict === 'correcto' ? 'corte dado por bueno' : (r.ia.restored_round ? `se recupera la ronda ${r.ia.restored_round}` : 'última ronda: ' + (last.verdict || ''))} — <span>${last.diagnosis || ''}</span></div>`;
     }
     if (r.failed_checks && r.failed_checks.length) h += `<div class="hint">Falla: ${r.failed_checks.join(', ')}</div>`;
     for (const w of (r.warnings || []).slice(0, 3)) h += `<div class="msg warn">${w}</div>`;
-    h += `<div class="row"><a class="btn small" href="/api/bi/export/${s}?fmt=stl">STL</a>`
-      + `<a class="btn small" href="/api/bi/export/${s}?fmt=obj">OBJ</a><a class="btn small" href="/api/bi/export/${s}?fmt=ply">PLY</a></div></div>`;
+    if (r.valid) {
+      const q = `frame=${$('#ex-frame').value}`;
+      h += `<div class="row"><a class="btn small" href="/api/bi/export/${s}?fmt=stl&${q}">STL</a>`
+        + `<a class="btn small" href="/api/bi/export/${s}?fmt=obj&${q}">OBJ</a><a class="btn small" href="/api/bi/export/${s}?fmt=ply&${q}">PLY</a></div>`;
+    }
+    h += '</div>';
+  }
+  const sc = (S.state && S.state.side_check) || {};
+  if (sc.swap_suggested) {
+    h += '<div class="msg warn"><b>Los escaneos parecen cruzados</b>: el del campo izquierdo tiene forma de pie derecho y el del derecho, de pie izquierdo.'
+      + `<div class="row"><button class="btn small primary" id="swap-now">Intercambiar ahora (sin reprocesar)</button></div></div>`;
   }
   $('#proc').innerHTML = h;
+  const b = $('#swap-now');
+  if (b) b.onclick = swapFeet;
 }
 
 function rows(list) {
@@ -281,7 +310,7 @@ function renderReport() {
 function showMap() {
   const img = $('#map');
   if (!(S.state && S.state.simulated)) { img.classList.remove('on'); $('#map-empty').hidden = false; return; }
-  img.src = `/api/bi/map/${S.mapView}.png?t=${Date.now()}`;
+  img.src = `/api/bi/map/${S.mapView}.png?lang=${window.AX_I18N ? window.AX_I18N.lang : 'es'}&t=${Date.now()}`;
   img.classList.add('on'); $('#map-empty').hidden = true;
 }
 
@@ -342,12 +371,12 @@ async function loadMeshes() {
     const v = new Float32Array(buf, 12, nv * 3);
     const f = new Uint32Array(buf, 12 + nv * 12, nf * 3);
     S.meshes[s] = { nsole };
-    S.viewer.setMesh(s, v, f, { color: s === 'izquierdo' ? [0.55, 0.62, 0.82] : [0.82, 0.6, 0.55] });
+    S.viewer.setMesh(s, v, f, { color: s === 'izquierdo' ? [0.55, 0.55, 0.55] : [0.0, 0.72, 0.435] });
   }
   // suelo común
   const g = 400;
   const gv = new Float32Array([-g, -g / 2, -0.3, g, -g / 2, -0.3, g, g * 1.5, -0.3, -g, g * 1.5, -0.3]);
-  S.viewer.setMesh('suelo', gv, new Uint32Array([0, 1, 2, 0, 2, 3]), { color: [0.18, 0.2, 0.24], alpha: 0.85 });
+  S.viewer.setMesh('suelo', gv, new Uint32Array([0, 1, 2, 0, 2, 3]), { color: [0.2, 0.2, 0.2], alpha: 0.85 });
   setView('persp');
 }
 
@@ -356,11 +385,19 @@ async function paintPressure() {
   const vmax = niceMax(S.report.global.peak_kPa), thr = S.report.params.contact_threshold;
   for (const s of SIDES) {
     const m = S.viewer.meshes.get(s); if (!m) continue;
-    const r = await fetch(`/api/bi/facepressure/${s}`);
+    const r = await fetch(`/api/bi/facepressure/${s}?corners=1`);
     if (!r.ok) continue;
     const p = new Float32Array(await r.arrayBuffer());
     const n = S.meshes[s].nsole;
-    S.viewer.paintFaces(s, (f) => (f < n ? (p[f] > thr ? thermal(p[f] / vmax) : [20, 20, 24]) : [150, 155, 165]));
+    const dark = [20, 20, 24], wall = [150, 155, 165];
+    // presión en cada vértice; el borde del contacto se funde en una franja estrecha alrededor del umbral
+    S.viewer.paintCorners(s, (f, k) => {
+      if (f >= n) return wall;
+      const v = p[f * 3 + k], t = Math.max(0, Math.min(1, (v - 0.6 * thr) / (0.8 * thr || 1)));
+      if (t <= 0) return dark;
+      const c = thermal(v / vmax);
+      return [dark[0] + (c[0] - dark[0]) * t, dark[1] + (c[1] - dark[1]) * t, dark[2] + (c[2] - dark[2]) * t];
+    });
     m.useVC = true;
   }
   S.viewer.requestRender();
@@ -384,6 +421,29 @@ async function upload(side, file) {
   });
 }
 
+async function afterSimulation(rep) {
+  renderReport(); refreshButtons(); setTab('map'); showMap();
+  await loadMeshes(); await paintPressure(); setTab('map');
+  const g = rep.global, ia = rep.ia;
+  const grade = ia && ia.grade !== null && ia.grade !== undefined ? ` · nota IA ${fmt(ia.grade)}` : '';
+  status(`Equilibrio: ${fmt(g.feet_force_N, 1)} N = m·g · reparto ${fmt(g.split_left_pct)} / ${fmt(g.split_right_pct)} % · máx. ${fmt(g.peak_kPa, 0)} kPa${grade}`
+    + ' · listo para el modo suela paramétrica (sección 6)', (rep.warnings || []).length ? 'warn' : 'ok');
+}
+
+function swapFeet() {
+  return busy('Intercambiando', async () => {
+    const d = await api('/api/bi/swap', null);
+    S.state = d.state;
+    S.placement = d.placement && d.placement.feet ? d.placement : null;
+    S.report = d.full && d.full.global ? d.full : null;
+    renderProcessing(); renderReport(); refreshButtons();
+    if (S.report) { setTab('map'); showMap(); await loadMeshes(); await paintPressure(); setTab('map'); }
+    else if (S.placement) { await loadMeshes(); } else showMap();
+    const redone = d.report.redone === 'simulacion' ? ' · simulación rehecha' : d.report.redone === 'colocacion' ? ' · colocación rehecha' : '';
+    status('Pies intercambiados sin reprocesar' + redone, 'ok');
+  });
+}
+
 function wire() {
   // la talla habitual se recuerda para el modo suela
   const ps = document.getElementById('person-size');
@@ -396,16 +456,16 @@ function wire() {
     const d = await api('/api/bi/sample', null); S.state = d.state; S.report = null; S.placement = null;
     renderProcessing(); renderReport(); showMap(); status('Pareja sintética cargada (el derecho tiene el arco más alto)', 'ok');
   });
-  $('#swap').onclick = () => busy('Intercambiando', async () => {
-    const d = await api('/api/bi/swap', null); S.state = d.state; S.report = null; S.placement = null;
-    renderProcessing(); renderReport(); showMap(); status('Pies intercambiados', 'ok');
-  });
-  $('#process').onclick = () => busy(chk('#ai-off') ? 'Procesando los dos escaneos' : 'Procesando los dos escaneos; la IA revisa y reajusta el corte de cada pie (varios minutos)', async () => {
-    const d = await api('/api/bi/process', aiBody()); S.state = d.state; S.report = null; S.placement = null;
+  $('#swap').onclick = swapFeet;
+  $('#process').onclick = () => busy(chk('#ai-off') ? 'Procesando los dos escaneos' : 'Procesando los dos escaneos; la IA revisa y reajusta el corte de cada pie', async () => {
+    const d = await runJob('/api/bi/job/process', aiBody(), { host: liveHost(), title: 'Limpieza y revisión del corte', live: !chk('#ai-off') });
+    S.state = d.state; S.report = null; S.placement = null;
     renderProcessing(); renderReport(); showMap();
-    if (!chk('#ai-off')) aiLog(SIDES.map((s) => [`Corte pie ${s}`, (d.report[s].ia || {}).history]));
+    if (!chk('#ai-off')) aiLog(SIDES.map((s) => [`Corte pie ${s}`, d.report[s].ia]));
     const ok = SIDES.every((s) => d.report[s].valid);
-    status(ok ? 'Dos sólidos válidos e independientes' : 'Algún sólido no es válido: revíselo antes de simular', ok ? 'ok' : 'err');
+    const cross = (d.state.side_check || {}).swap_suggested;
+    status(!ok ? 'Algún sólido no es válido: revíselo antes de simular' : cross ? 'Los escaneos parecen cruzados' : 'Dos sólidos válidos e independientes',
+      ok && !cross ? 'ok' : (ok ? 'warn' : 'err'));
   });
   $('#place').onclick = () => busy('Colocando los pies', async () => {
     const d = await api('/api/bi/place', { stance: stanceParams() }); S.state = d.state; S.placement = d.report; S.report = null;
@@ -413,41 +473,33 @@ function wire() {
     const w = [...(d.report.stance.warnings || []), ...SIDES.flatMap((s) => d.report.feet[s].warnings || [])];
     status(w.length ? 'Pies colocados, con avisos (ver informe)' : 'Pies colocados en el suelo común', w.length ? 'warn' : 'ok');
   });
-  // al terminar, la limpieza y el mapa de presión dejan todo listo para la suela paramétrica (sole.js)
-  const simulated = (p) => p.then((ok) => {
-    if (ok) status('Mapa de presión listo · puede entrar en «modo suela paramétrica» (sección 6)', 'ok');
-  });
-  $('#simulate').onclick = () => simulated(busy(chk('#ai-off') ? 'Simulando la bipedestación bilateral' : 'Simulando; la IA revisa y reajusta el mapa de presión (varios minutos)', async () => {
-    const d = await api('/api/bi/simulate', { sim: simParams(), stance: stanceParams(), ...aiBody() });
+  $('#simulate').onclick = () => busy(chk('#ai-off') ? 'Simulando la bipedestación bilateral' : 'Simulando; la IA revisa y reajusta el mapa de presión', async () => {
+    const d = await runJob('/api/bi/job/simulate', { sim: simParams(), stance: stanceParams(), ...aiBody() },
+      { host: liveHost(), title: 'Revisión del mapa de presión', live: !chk('#ai-off') });
     S.state = d.state; S.report = d.report; S.placement = d.report.placement;
-    if (d.report.ia) { applySim(d.report.ia.final_params); aiLog([['Mapa de presión', d.report.ia.history]]); }
-    renderReport(); refreshButtons(); setTab('map'); showMap();
-    await loadMeshes(); await paintPressure(); setTab('map');
-    const g = d.report.global;
-    status(`Equilibrio: ${fmt(g.feet_force_N, 1)} N = m·g · reparto ${fmt(g.split_left_pct)} / ${fmt(g.split_right_pct)} % · máx. ${fmt(g.peak_kPa, 0)} kPa`,
-      (d.report.warnings || []).length ? 'warn' : 'ok');
-    return true;
-  }));
-  $('#ai-cut').onclick = () => busy('La IA está revisando el corte de los dos pies (unos minutos)', async () => {
-    const d = await api('/api/bi/ai/cut', { rounds: num('#ai-rounds') || 6 }); S.state = d.state; S.report = null; S.placement = null;
+    if (d.report.ia) { applySim(d.report.ia.final_params); aiLog([['Mapa de presión', d.report.ia]]); }
+    await afterSimulation(d.report);
+  });
+  $('#ai-cut').onclick = () => busy('La IA está revisando el corte de los dos pies', async () => {
+    const d = await runJob('/api/bi/job/ai_cut', { rounds: num('#ai-rounds') || 6 }, { host: liveHost(), title: 'Revisión del corte' });
+    S.state = d.state; S.report = null; S.placement = null;
     renderProcessing(); renderReport(); showMap();
-    aiLog(SIDES.map((s) => [`Corte pie ${s}`, d.report[s].history]));
+    aiLog(SIDES.map((s) => [`Corte pie ${s}`, d.report[s]]));
     const ok = SIDES.every((s) => d.report[s].validacion.valid);
     status(ok ? 'Corte revisado por IA: dos sólidos válidos' : 'Corte revisado, pero algún sólido no es válido', ok ? 'ok' : 'err');
   });
-  $('#ai-pressure').onclick = () => simulated(busy('La IA está revisando el mapa de presión (unos minutos)', async () => {
-    const d = await api('/api/bi/ai/pressure', { rounds: num('#ai-rounds') || 6, sim: simParams(), stance: stanceParams() });
+  $('#ai-pressure').onclick = () => busy('La IA está revisando el mapa de presión', async () => {
+    const d = await runJob('/api/bi/job/ai_pressure', { rounds: num('#ai-rounds') || 6, sim: simParams(), stance: stanceParams() },
+      { host: liveHost(), title: 'Revisión del mapa de presión' });
     S.state = d.state; S.report = d.report; S.placement = d.report.placement;
     applySim(d.report.ia.final_params);
-    renderReport(); refreshButtons(); setTab('map'); showMap();
-    await loadMeshes(); await paintPressure(); setTab('map');
-    aiLog([['Mapa de presión', d.report.ia.history]]);
-    const h = d.report.ia.history, last = h[h.length - 1] || {};
-    status(`IA (${h.length} ronda/s): ${last.diagnosis || ''}`, last.verdict === 'correcto' ? 'ok' : 'warn');
-    return true;
-  }));
+    aiLog([['Mapa de presión', d.report.ia]]);
+    await afterSimulation(d.report);
+  });
   // la conexión con la IA la gestiona /static/ai_gate.js (independiente de este archivo)
   $('#split').addEventListener('input', updateSplit);
+  $('#ex-frame').addEventListener('change', () => { renderProcessing(); refreshButtons(); });
+  window.addEventListener('ax-langchange', () => { renderProcessing(); renderReport(); updateSplit(); if (S.report) showMap(); });
   $('#mode').addEventListener('change', () => {
     const com = val('#mode', '') === 'centro_masas';
     $('#com-box').hidden = !com; $('#split-box').hidden = com;

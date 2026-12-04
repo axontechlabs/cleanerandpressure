@@ -70,8 +70,27 @@ def _toe_pads(xh, u_signed):
     return zone * (out - 1.5)
 
 
+CLEFT_U = (0.415, 0.045, -0.27, -0.57)      # entre los pulpejos de _toe_pads (medial → lateral)
+
+
+def _toe_clefts(xh, u_signed, depth: float):
+    """Comisuras interdigitales (mm, hacia dentro del pie): surcos estrechos y hondos entre los dedos.
+
+    Empiezan en la comisura (raíz de los dedos) y se hacen hondos hacia las puntas, donde los dedos
+    quedan separados; las paredes son casi verticales, como en un escaneo real.
+    """
+    if not depth:
+        return np.zeros_like(xh)
+    along = np.clip((xh - 0.845) / 0.045, 0.0, 1.0)
+    along = along * along * (3 - 2 * along)
+    v = np.zeros_like(xh)
+    for ub in CLEFT_U:
+        v = np.maximum(v, np.exp(-((u_signed - ub) / 0.04) ** 2))
+    return depth * along * v
+
+
 def _surface(xh, u_signed, zfac, arch_depth: float = 16.0, midfoot_lift: float = 0.0, toe_flatten: float = 0.0,
-             toe_lift: float = 0.0, toe_pads: bool = False):
+             toe_lift: float = 0.0, toe_pads: bool = False, toe_clefts: float = 0.0):
     w = np.where(u_signed >= 0, _W_MED(xh), _W_LAT(xh)) * _taper(xh)
     x = xh * L_FOOT
     y = 6.0 * np.sin(np.pi * xh) + u_signed * w
@@ -85,6 +104,7 @@ def _surface(xh, u_signed, zfac, arch_depth: float = 16.0, midfoot_lift: float =
         r = np.clip((xh - 0.72) / 0.18, 0.0, 1.0)
         tp = tp + toe_flatten * (r * r * (3 - 2 * r)) * (1.0 - tp)
     rel = _relief(xh, u_signed, arch_depth, midfoot_lift) + (_toe_pads(xh, u_signed) if toe_pads else 0.0)
+    rel = rel - _toe_clefts(xh, u_signed, toe_clefts)
     z = (H_WALL * tp + rel - _toe_extension(xh, u_signed, toe_lift)) * zfac
     return x, y, z
 
@@ -105,7 +125,7 @@ def true_height(x, y):
 
 def base_scan(ns: int = 300, nt: int = 150, closed: bool = False, arch_depth: float = 16.0,
               midfoot_lift: float = 0.0, toe_flatten: float = 0.0, toe_lift: float = 0.0,
-              toe_pads: bool = False) -> Mesh:
+              toe_pads: bool = False, toe_clefts: float = 0.0) -> Mesh:
     """Planta + paredes laterales (y empeine si ``closed``)."""
     s = np.linspace(0.004, 0.996, ns)
     xh = 0.5 * (1 - np.cos(np.pi * s)) * 0.992 + 0.004
@@ -122,7 +142,8 @@ def base_scan(ns: int = 300, nt: int = 150, closed: bool = False, arch_depth: fl
     ct, st = np.cos(tt), np.sin(tt)
     u = np.sign(ct) * np.abs(ct) ** (2.0 / N_SUPER)
     zf = np.sign(st) * np.abs(st) ** (2.0 / N_SUPER)
-    x, y, z = _surface(xx, u, np.maximum(zf, 0), arch_depth, midfoot_lift, toe_flatten, toe_lift, toe_pads)
+    x, y, z = _surface(xx, u, np.maximum(zf, 0), arch_depth, midfoot_lift, toe_flatten, toe_lift, toe_pads,
+                       toe_clefts)
     if closed:
         z = np.where(zf < 0, zf * 45.0 * _taper(xx), z)
     v = np.stack([x.ravel(), y.ravel(), z.ravel()], axis=1)

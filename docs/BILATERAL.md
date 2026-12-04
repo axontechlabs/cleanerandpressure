@@ -8,17 +8,51 @@ pie). La aplicación de un pie no cambia; este modo es una función añadida con
 1. **Escaneos.** Un STL para el pie izquierdo y otro para el derecho, en campos separados.
 2. **Limpieza.** *Procesar ambos escaneos* ejecuta, por separado, el mismo procesamiento automático
    de la aplicación de un pie (segmentación, contorno, suavizado, sólido y validación). Resultado:
-   dos STL limpios e independientes, que se descargan en el marco de su archivo original. Si alguno
-   no supera la validación, no se exporta y no se puede simular.
+   dos STL limpios e independientes. Si alguno no supera la validación, no se exporta y no se puede
+   simular. Se descargan en milímetros y, por defecto, en el **marco del pie**, el mismo del CSV
+   (ver [Marcos de coordenadas](#marcos-de-coordenadas-stl-csv-y-png-alineados)).
 3. **Persona.** Peso corporal (kg), estatura (cm, opcional) y reparto izquierdo/derecho (50/50
    por defecto), o bien la proyección del centro de masas si se conoce.
 4. **Postura.** *Colocar pies y ver en 3D* coloca ambos pies en el suelo común.
 5. **Simulación.** *Simular bipedestación bilateral* resuelve la carga de los dos pies a la vez y
    muestra el mapa bilateral, los mapas individuales, el 3D coloreado y el informe.
 
-Exportaciones: los dos STL limpios (también OBJ/PLY), el mapa bilateral y los dos individuales en
-PNG, el CSV de presiones (una fila por celda de 1 mm² de cada huella) y el JSON con todos los
-resultados.
+Exportaciones: el **paquete alineado (ZIP)** con todo lo siguiente en los mismos ejes; los dos STL
+limpios (también OBJ/PLY) en el marco del pie, de la postura o del escáner; ambos pies en un STL en
+el marco de la postura; el mapa bilateral y los dos individuales en PNG; el CSV de presiones (una
+fila por celda de 1 mm² de cada huella); el JSON con todos los resultados, y las matrices de los
+marcos (`coordinate_frames.json`).
+
+## Marcos de coordenadas: STL, CSV y PNG alineados
+
+Todo se exporta en **milímetros**, con ejes dextrógiros y vista superior con los dedos hacia +Y.
+Así, los STL, el CSV y los PNG se superponen directamente, sin reescalar ni girar a mano.
+
+| Marco | Origen | Ejes | Archivos |
+|---|---|---|---|
+| Pie (uno por pie) | centro del talón, sobre el suelo | +X a la derecha de la persona, +Y del talón a los dedos, +Z hacia arriba | STL limpio «marco de pie»; CSV `x_local_mm`, `y_local_mm` (y `unloaded_height_mm` como Z de la piel) |
+| Postura (los dos pies) | punto medio entre los centros de talón, sobre el suelo | los mismos | STL de ambos pies y STL en carga; CSV `x_mm`, `y_mm`; los PNG |
+| Escáner | el del archivo STL original | los del escáner (arbitrarios) | STL «marco del escáner», solo para trazabilidad |
+
+- El suelo es el plano Z = 0 y la piel plantar es la cara inferior de cada sólido limpio: en cada
+  celda del CSV, la altura del STL coincide con `unloaded_height_mm` (comprobado en
+  `tests/test_frames.py`: mediana < 0,15 mm en el marco del pie y < 0,01 mm en el de postura).
+- El pie izquierdo y el derecho nunca se reflejan.
+- `coordinate_frames.json` (también dentro del JSON de resultados) da, por pie, las matrices 4×4
+  rígidas `scan_mm_to_foot`, `scan_mm_to_stance` y `foot_to_stance`, y `raw_file_to_foot` /
+  `raw_file_to_stance`, que llevan el **escaneo bruto en sus unidades** (por ejemplo, metros del
+  iPhone) al mismo sitio e incluyen la escala (`unit_scale_to_mm`).
+- Cada PNG guarda en el bloque de texto `axontech:frame` la relación exacta píxel ↔ mm
+  (`x_mm = x0_mm + px · mm_per_px`, `y_mm = y0_mm − py · mm_per_px`) y muestra una barra de 50 mm.
+  La escala es la misma en X y en Y.
+
+**Datos ya exportados en el marco del escáner.** `scripts/align_existing.py` alinea un STL limpio
+antiguo con su CSV sin rehacer la simulación: registra de forma rígida la cara plantar del STL
+sobre la nube (`x_local_mm`, `y_local_mm`, `unloaded_height_mm`) del CSV y escribe
+`…-FOOTFRAME.stl`, `…-STANCEFRAME.stl` y las matrices, con el error residual:
+
+    python scripts/align_existing.py --csv C001-S01-BF-PM.csv \
+        --left C001-S01-L-BF-CL.stl --right C001-S01-R-BF-CL.stl --out alineados/
 
 ## Preparación de la geometría
 
@@ -31,6 +65,13 @@ resultados.
 
 Si no coincide con lo declarado, se avisa y se ofrece *Intercambiar pies*. La geometría nunca se
 refleja para "arreglarlo".
+
+**Intercambiar sin reprocesar.** *Intercambiar pies* funciona en cualquier momento, también después de
+procesar: la limpieza de cada escaneo no depende del lado en que se cargó (el lado medial se deduce de
+la geometría), así que se conservan los sólidos limpios, su validación y la revisión por IA. Si ya
+había colocación o simulación, se rehace al momento con los mismos parámetros (segundos, sin IA).
+Al terminar el procesado, si la geometría indica con confianza media o alta que **los dos** escaneos
+están cruzados, aparece el aviso con el botón *Intercambiar ahora (sin reprocesar)*.
 
 **Orientación respecto al suelo.** No se supone que la planta sea plana ni que el escaneo esté
 horizontal. Se busca el plano sobre el que apoyaría un pie rígido cargado en su línea de carga: la
@@ -63,8 +104,9 @@ coherente. Sin carga, el pie mide el 14,6–15,1 % de la estatura (Xiong et al.,
 entre el 14 y el 16 %. Si un pie queda fuera del 13–17,5 %, se avisa: lo más probable es que el
 escaneo esté en otras unidades o que la estatura sea errónea.
 
-Las transformaciones de colocación se aplican solo a la copia usada en la simulación; los STL
-limpios no cambian (lo comprueba una prueba automática).
+Las transformaciones de colocación se aplican solo a copias: las mallas limpias del pipeline no
+cambian (lo comprueba una prueba automática). Los STL exportados en el marco del pie o de la
+postura son esas mismas mallas movidas de forma rígida.
 
 ## Modelo biomecánico
 
@@ -464,6 +506,9 @@ del talón al antepié alrededor de la línea media de la huella. Es una estimac
 
 Los archivos de resultados se exportan en inglés: mapas PNG, CSV (`side`, `pressure_kPa`…), JSON
 (`left`/`right`, regiones, avisos) y nombres de archivo (`pressure_map_bilateral.png`,
-`bilateral_results.json`, `loaded_foot_left.stl`…). La interfaz sigue en castellano. Los textos que
+`bilateral_results.json`, `loaded_foot_left_stance_frame.stl`…). La interfaz sigue en castellano. Los textos que
 no cubren las tablas de traducción (`core/report_en.py`) se traducen con Claude si la IA está
 conectada.
+
+**Vista 3D.** La presión se pinta en cada vértice de la planta (interpolada del campo de 1 mm) y el
+borde de la zona de contacto se funde alrededor del umbral: sale continuo, sin dientes de celda.

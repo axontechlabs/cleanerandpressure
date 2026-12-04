@@ -1,20 +1,32 @@
 """Sesión bilateral: dos escaneos, dos limpiezas independientes y una simulación conjunta.
 
 Cada pie se limpia con el mismo ``Pipeline`` que la aplicación de un pie (mismos criterios de
-segmentación, suavizado, reparación y sólido). Los STL limpios se exportan en el marco de su
-archivo, sin las transformaciones de colocación, que solo se aplican a la copia simulada.
+segmentación, suavizado, reparación y sólido).
+
+Exportación con marcos alineados (ver ``core/frames.py``): por defecto los STL limpios salen en el
+marco de cada pie, el mismo de las columnas ``x_local_mm``/``y_local_mm`` del CSV; también en el
+marco de la postura (``x_mm``/``y_mm`` del CSV y de los PNG) y, para trazabilidad, en el del archivo
+original. Todo en milímetros. Las mallas limpias del pipeline no se modifican nunca.
 """
 from __future__ import annotations
 
+import io
+import json
 import time
+import zipfile
+from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
 
 from .bilateral import (SIDES, BilateralError, Placement, SimParams, StanceParams, face_pressure,
                         place_feet, prepare_foot, pressure_csv, result_json, simulate)
-from .mesh import Mesh
+from . import frames as FR
+from .mesh import Mesh, merge_meshes
+from .mesh_io import export_bytes
 from .pipeline import Pipeline, PipelineError
+
+EN_SIDE = {"izquierdo": "left", "derecho": "right"}
 
 
 class BilateralSession:
@@ -41,20 +53,59 @@ class BilateralSession:
         side = self._slot(side)
         rep = self.pipes[side].load(data, name)
         self.process_reports.pop(side, None)
+        self._side_check = {}
         self.reset_results()
         return rep
 
     def swap(self) -> dict:
+        """Intercambia los escaneos izquierdo y derecho SIN reprocesarlos.
+
+        La limpieza de cada escaneo no depende del lado declarado (el lado medial se deduce de la
+        geometría), así que los sólidos ya procesados, su validación y la revisión por IA se
+        conservan. Si ya había colocación o simulación, se rehacen al momento con los mismos
+        parámetros (segundos, sin IA).
+        """
+        had_place = bool(self.placements)
+        prev_sim = dict(self.result["params"]) if self.result is not None else None
+        stance = asdict(self.stance)
         self.pipes["izquierdo"], self.pipes["derecho"] = self.pipes["derecho"], self.pipes["izquierdo"]
         a, b = self.process_reports.get("izquierdo"), self.process_reports.get("derecho")
         self.process_reports = {k: v for k, v in (("izquierdo", b), ("derecho", a)) if v is not None}
         self.reset_results()
-        return self.state()
+        self.stance = StanceParams.from_dict(stance)
+        redo = None
+        if (had_place or prev_sim is not None) and self._valid_both():
+            self.place(stance)
+            redo = "colocacion"
+            if prev_sim is not None:
+                self.simulate(prev_sim, None)
+                redo = "simulacion"
+        self._side_check = self._safe_side_check()
+        return {"swapped": True, "reprocessed": False, "redone": redo}
 
-    def process(self, params: dict | None = None, ai_client=None, ai_rounds: int = 6) -> dict:
+    def _valid_both(self) -> bool:
+        return all("solido" in self.pipes[s].stages and self.process_reports.get(s, {}).get("valid") for s in SIDES)
+
+    def side_check(self) -> dict:
+        """Lado detectado por la geometría frente al declarado, para avisar (y ofrecer el intercambio)."""
+        if not self._valid_both():
+            return {}
+        out = {}
+        for s in SIDES:
+            p = self.pipes[s]
+            f = prepare_foot(p.stages["suavizado"], p.stages["solido"], s, self.stance.load_point)
+            out[s] = {"declared": s, "detected": f.detected_side, "confidence": f.side_confidence}
+        both = all(out[s]["detected"] != s for s in SIDES)
+        sure = all(out[s]["confidence"] in ("alta", "media") for s in SIDES)
+        out["swap_suggested"] = bool(both and sure)
+        return out
+
+    def process(self, params: dict | None = None, ai_client=None, ai_rounds: int = 6, emit=None,
+                should_stop=None, lang: str = "es") -> dict:
         """Limpia ambos escaneos por separado con el pipeline existente y valida los sólidos.
 
-        Con ``ai_client``, el corte de cada pie lo revisa y reajusta la IA dentro del proceso.
+        Con ``ai_client``, el corte de cada pie lo revisa y reajusta la IA dentro del proceso; cada
+        ronda se emite en directo por ``emit`` y ``should_stop`` la detiene (quedándose con el mejor).
         """
         for s in SIDES:
             if self.pipes[s].work is None:
@@ -62,9 +113,12 @@ class BilateralSession:
         out = {}
         for s in SIDES:
             t0 = time.time()
+            if emit:
+                emit({"type": "stage", "label": s, "text": "limpieza del escaneo"})
             if ai_client is not None:
                 from .ai_tuner import auto_with_ai
-                r = auto_with_ai(self.pipes[s], ai_client, params, rounds=ai_rounds)
+                r = auto_with_ai(self.pipes[s], ai_client, params, rounds=ai_rounds, emit=emit,
+                                 should_stop=should_stop, label=s, lang=lang)
             else:
                 r = self.pipes[s].auto(params)
             v = r["validacion"]
@@ -75,12 +129,21 @@ class BilateralSession:
                 "warnings": sum((r.get(k, {}).get("warnings", []) for k in ("segmentacion", "recortado", "suavizado")), []),
                 "deviation_mean_mm": v.get("quality", {}).get("deviation", {}).get("mean"),
                 "cobertura": (r.get("recortado") or {}).get("cobertura"),
-                "ia": ({"history": r["ia"]["history"], "model": r["ia"]["model"], "usage": r["ia"]["usage"]}
+                "ia": ({"history": r["ia"]["history"], "model": r["ia"]["model"], "usage": r["ia"]["usage"],
+                        "grade": r["ia"].get("grade"), "approved": r["ia"].get("approved"),
+                        "restored_round": r["ia"].get("restored_round")}
                        if r.get("ia") else None),
             }
         self.process_reports = out
         self.reset_results()
+        self._side_check = self._safe_side_check()
         return out
+
+    def _safe_side_check(self) -> dict:
+        try:
+            return self.side_check()
+        except Exception:  # noqa: BLE001 - es solo un aviso
+            return {}
 
     # ------------------------------------------------------------------ colocación
     def _ready(self):
@@ -153,21 +216,82 @@ class BilateralSession:
         r["placement"] = self.placement_report()
         return r
 
-    def face_pressures(self, side: str) -> np.ndarray:
+    def face_pressures(self, side: str, corners: bool = False) -> np.ndarray:
         if self.result is None:
             raise BilateralError("Ejecute primero la simulación.")
         m, n = self.positioned(side)
         sole = Mesh(m.vertices, m.faces[:n])
-        return face_pressure(self.result, sole, side)
+        return face_pressure(self.result, sole, side, corners)
 
     # ------------------------------------------------------------------ exportación
-    def export_stl(self, side: str, fmt: str = "stl") -> bytes:
+    def _check_clean(self, side: str):
         p = self.pipes[self._slot(side)]
         if "solido" not in p.stages:
             raise BilateralError(f"No hay STL limpio del pie {side}: procese los escaneos.")
         if not self.process_reports.get(side, {}).get("valid"):
             raise BilateralError(f"El sólido del pie {side} no es válido: no se exporta.")
-        return p.export("solido", fmt)
+        return p
+
+    def _ensure_placed(self):
+        """Marcos de pie y de postura disponibles (los de la última colocación o simulación)."""
+        if not self.feet or not self.placements:
+            self.place(asdict(self.stance))
+
+    def clean_solid(self, side: str, frame: str = "foot") -> Mesh:
+        """Sólido limpio en mm en el marco pedido: «foot», «stance» o «scan» (archivo original)."""
+        if frame not in FR.FRAMES:
+            raise BilateralError(f"Marco desconocido: {frame}. Use foot, stance o scan.")
+        p = self._check_clean(side)
+        if frame == "scan":
+            return p.mesh("solido", "original")
+        self._ensure_placed()
+        m = self.feet[side].solid_local
+        if frame == "stance":
+            m = self.placements[side].apply(m)
+        return Mesh(m.vertices.copy(), m.faces.copy())
+
+    def export_stl(self, side: str, fmt: str = "stl", frame: str = "foot") -> bytes:
+        if frame == "scan":
+            return self._check_clean(side).export("solido", fmt)
+        return export_bytes(self.clean_solid(side, frame), fmt)
+
+    def export_clean_stance(self, fmt: str = "stl") -> bytes:
+        """Los dos sólidos limpios en un solo archivo, en el marco de la postura (x_mm, y_mm)."""
+        return export_bytes(merge_meshes([self.clean_solid(s, "stance") for s in SIDES]), fmt)
+
+    def frames_report(self) -> dict:
+        """Definición de los marcos y matrices 4×4 por pie (en inglés: va en las exportaciones)."""
+        for s in SIDES:
+            self._check_clean(s)
+        self._ensure_placed()
+        feet = {}
+        for s in SIDES:
+            p, f = self.pipes[s], self.feet[s]
+            M = FR.foot_transforms(p, f, self.placements[s])
+            feet[EN_SIDE[s]] = {
+                "source_file": p.name, "unit_scale_to_mm": float(p.unit_scale),
+                "foot_length_mm": round(float(f.length), 2), "foot_width_mm": round(float(f.width), 2),
+                "ground_tilt_deg": round(float(f.ground_tilt_deg), 3),
+                "heel_centre_in_stance_mm": [round(float(v), 3) for v in self.placements[s].offset],
+                "toe_out_deg": float(self.placements[s].angle_deg) * (1 if s == "izquierdo" else -1),
+                **{k: np.round(v, 9).tolist() for k, v in M.items()},
+            }
+        res = None
+        if self.result is not None:
+            res = float(self.result["grid"]["res"])
+        return {
+            "units": "mm",
+            "convention": "4x4 homogeneous, column vectors: p_dest = M @ [x, y, z, 1]",
+            "frames": {
+                "foot": "origin at the heel centre on the ground; +X right, +Y heel to toes, +Z up. "
+                        "CSV x_local_mm, y_local_mm (unloaded_height_mm is Z of the skin).",
+                "stance": "origin at the midpoint between both heel centres on the ground; same axes. "
+                          "CSV x_mm, y_mm and PNG maps.",
+                "scan": "original scanner file frame, in mm (raw files may be in other units: see unit_scale_to_mm).",
+            },
+            "resolution_mm": res,
+            "feet": feet,
+        }
 
     def export_csv(self) -> bytes:
         if self.result is None:
@@ -180,15 +304,39 @@ class BilateralSession:
             raise BilateralError("Ejecute primero la simulación.")
         extra = {"placement": self.placement_report(),
                  "processing": self.process_reports,
-                 "files": {s: self.pipes[s].name for s in SIDES}}
+                 "files": {s: self.pipes[s].name for s in SIDES},
+                 "coordinate_frames": self.frames_report()}
         from .report_en import json_to_english
         return json_to_english(result_json(self.result, extra))
 
-    def map_png(self, which: str = "bilateral") -> bytes:
+    def map_png(self, which: str = "bilateral", lang: str = "en") -> bytes:
+        """Mapa en PNG. Las exportaciones van en inglés; la vista de la interfaz, en su idioma."""
         if self.result is None:
             raise BilateralError("Ejecute primero la simulación.")
         from .pressure_maps import render_map
-        return render_map(self.result, which, lang="en")
+        return render_map(self.result, which, lang="es" if lang == "es" else "en")
+
+    def export_package(self) -> bytes:
+        """ZIP con todo alineado: STL limpios (pie y postura), en carga, CSV, PNG, JSON y marcos."""
+        if self.result is None:
+            raise BilateralError("Ejecute primero la simulación.")
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("README_coordinate_frames.md", FR.FRAMES_README)
+            z.writestr("coordinate_frames.json", json.dumps(self.frames_report(), indent=1))
+            for s in SIDES:
+                e = EN_SIDE[s]
+                z.writestr(f"foot_{e}_clean_foot_frame.stl", self.export_stl(s, "stl", "foot"))
+                z.writestr(f"foot_{e}_clean_scan_frame.stl", self.export_stl(s, "stl", "scan"))
+                z.writestr(f"pressure_map_{e}.png", self.map_png(s))
+            z.writestr("feet_clean_stance_frame.stl", self.export_clean_stance())
+            z.writestr("pressure_map_bilateral.png", self.map_png("bilateral"))
+            z.writestr("bilateral_pressures.csv", self.export_csv())
+            z.writestr("bilateral_results.json", self.export_json())
+            if getattr(self, "_loaded", None):
+                for s in SIDES:
+                    z.writestr(f"loaded_foot_{EN_SIDE[s]}_stance_frame.stl", self.export_loaded(s))
+        return buf.getvalue()
 
     # ------------------------------------------------------------------ suela paramétrica
     def generate_soles(self, size_eu: float, sides=SIDES, params: dict | None = None, foot_source: str = "auto",
@@ -292,6 +440,7 @@ class BilateralSession:
             "processed": {s: self.process_reports.get(s) for s in SIDES},
             "placed": bool(self.placements),
             "simulated": self.result is not None,
+            "side_check": getattr(self, "_side_check", {}),
             "soles": sorted(getattr(self, "soles", {}).keys()),
         }
 

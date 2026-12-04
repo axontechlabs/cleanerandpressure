@@ -4,27 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Procesador de mallas plantares</title>
+<link rel="icon" type="image/png" href="/static/axontech_icon.png">
 <link rel="stylesheet" href="/static/style.css">
+<script src="/static/i18n.js"></script>
 </head>
 <body>
 <!-- Conexión con Claude (IA): se muestra siempre al abrir el programa (app/static/ai_gate.js) -->
-<style>
-  #ai-gate { position: fixed; inset: 0; background: rgba(5,8,12,.78); display: flex; align-items: center; justify-content: center; z-index: 10000; }
-  #ai-gate .card { width: min(480px, 92vw); background: #1d2128; color: #e6e9ee; border: 1px solid #343b47; border-radius: 10px; padding: 18px 20px; box-shadow: 0 10px 40px rgba(0,0,0,.5); font: 13px/1.4 system-ui, -apple-system, sans-serif; }
-  #ai-gate h3 { margin: 0 0 6px; font-size: 17px; }
-  #ai-gate p { color: #98a2b3; margin: 6px 0 10px; font-size: 12.5px; }
-  #ai-gate label { display: block; margin: 10px 0 4px; font-size: 12px; color: #98a2b3; }
-  #ai-gate input[type=password], #ai-gate select { width: 100%; box-sizing: border-box; padding: 8px; background: #252a33; color: #e6e9ee; border: 1px solid #343b47; border-radius: 6px; font: inherit; }
-  #ai-gate .chk { display: flex; gap: 6px; align-items: center; color: #e6e9ee; }
-  #ai-gate .okmsg { color: #3fb26b; } #ai-gate .warnmsg { color: #e3b341; }
-  #ai-gate-err { color: #f0635a; font-size: 12px; min-height: 1.2em; margin-top: 10px; white-space: pre-wrap; }
-  #ai-gate .row2 { display: flex; gap: 8px; justify-content: space-between; margin-top: 14px; }
-  #ai-gate button { border-radius: 6px; padding: 8px 12px; font: inherit; cursor: pointer; border: 1px solid #343b47; background: #252a33; color: #e6e9ee; }
-  #ai-gate #ai-gate-ok { background: #3d8bfd; border-color: #3d8bfd; color: #fff; font-weight: 600; }
-  #ai-badge { padding: 3px 10px; border-radius: 10px; background: #252a33; color: #98a2b3; cursor: pointer; border: 1px solid #343b47; font: inherit; font-size: 12px; white-space: nowrap; }
-  #ai-badge.ok { color: #08130c; background: #3fb26b; border-color: #3fb26b; }
-  #ai-badge.warn { color: #1a1403; background: #e3b341; border-color: #e3b341; }
-</style>
 <div id="ai-gate">
   <div class="card" role="dialog" aria-modal="true" aria-labelledby="ai-gate-title">
     <h3 id="ai-gate-title">Conectar con Claude (IA)</h3>
@@ -45,6 +30,7 @@
 </div>
 <script src="/static/ai_gate.js"></script>
 <header>
+  <a class="brand" href="/" title="AxonTech"><img src="/static/axontech_logo.png" alt="AxonTech"></a>
   <h1>Procesador de mallas plantares</h1>
   <label class="btn primary">Cargar STL…<input type="file" id="file" accept=".stl" hidden></label>
   <select id="sample" title="Cargar un escaneo sintético de prueba">
@@ -69,7 +55,7 @@
 <aside id="left">
   <section>
     <h2>Operaciones</h2>
-    <button class="btn wide accent" id="op-auto" disabled>▶ Procesamiento automático completo</button>
+    <button class="btn wide accent" id="op-auto" disabled>Procesamiento automático completo</button>
     <div class="ops">
       <button class="btn" data-op="analyze" disabled>1. Analizar STL</button>
       <button class="btn" data-op="segment" disabled>2. Segmentar superficie plantar</button>
@@ -89,7 +75,7 @@
       <label>Rondas máx. <input type="number" id="ai-rounds" min="1" max="10" value="6" style="width:3.5em"></label></div>
     <label class="row"><input type="checkbox" id="ai-off"> Sin IA (solo pruebas)</label>
     <p class="hint">La IA forma parte del <b>procesamiento automático</b>: mira el corte (talón, arco, dedos, paredes), reajusta los parámetros y vuelve a cortar hasta darlo por bueno. Solo elige parámetros dentro de límites; la geometría la calcula siempre el programa.</p>
-    <button class="btn wide" id="ai-cut" disabled>🤖 Repetir la revisión del corte</button>
+    <button class="btn wide" id="ai-cut" disabled>Repetir la revisión del corte</button>
     <a id="ai-views" href="#" target="_blank" hidden>Ver las vistas que analiza la IA</a>
   </section>
 
