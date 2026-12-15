@@ -49,3 +49,24 @@ a.btn.off { opacity: .4; pointer-events: none; }
 .src-box.ok { border-left-color: var(--ok); }
 .src-box.warn { border-left-color: var(--warn); }
 #sole-exports h3 { margin: 8px 0 4px; font-size: 12px; color: var(--muted); }
+/* simulación FEA de la suela */
+#fea-legend { position: absolute; left: 10px; bottom: 10px; background: rgba(20,24,30,.85); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; font-size: 12px; color: #dfe3ea; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 70%; }
+#fea-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+#fea-legend .bar { display: inline-block; width: 160px; height: 10px; border-radius: 3px; }
+#fea-legend .hint { flex-basis: 100%; margin: 0; }
+.chk { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; margin: 4px 0; }
+#toolbar .chk { display: inline-flex; margin: 0 4px; }
+.cases { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
+#fea-verdict table, #fea-compare table { width: 100%; border-collapse: collapse; font-size: 12px; }
+#fea-verdict td, #fea-verdict th, #fea-compare td, #fea-compare th { padding: 2px 3px; text-align: right; font-variant-numeric: tabular-nums; border-bottom: 1px solid #2a303a; }
+#fea-verdict td:first-child, #fea-compare td:first-child, #fea-verdict th:first-child { text-align: left; }
+#fea-verdict th, #fea-compare th { color: var(--muted); font-weight: 500; }
+#fea-verdict tr.sub td { color: var(--muted); font-size: 11px; }
+.v-ok { color: var(--ok); font-weight: 600; }
+.v-bad { color: var(--err); font-weight: 600; }
+.v-warn { color: var(--warn); font-weight: 600; }
+#fea-warn .warn { color: var(--warn); margin: 3px 0; }
+pre.log { max-height: 180px; overflow: auto; font-size: 10.5px; color: var(--muted); white-space: pre-wrap; margin: 6px 0 0; }
+#fea-gen { margin: 4px 0; }
+#sole-design-wrap { min-width: 0; overflow: auto; }
+#fea-png { width: 100%; height: 100%; object-fit: contain; }
