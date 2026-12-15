@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulación FEA de la suela · Procesador de mallas plantares</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/bilateral.css">
+</head>
+<body>
+<header>
+  <h1>Simulación FEA de la suela · ¿es el lattice suficientemente blando?</h1>
+  <a class="btn" href="/suela">← Suela paramétrica</a>
+  <a class="btn" href="/bilateral">Simulación bilateral</a>
+  <span id="status" class="idle">Comprobando la sesión…</span>
+</header>
+
+<main>
+<aside id="left">
+  <section>
+    <h2>1 · Suela a simular</h2>
+    <div class="param"><span>Subir STL de la suela</span><input type="file" id="fea-file" accept=".stl,model/stl"></div>
+    <div id="fea-gen" class="exports"></div>
+    <div id="fea-src" class="src-box warn">Suba el STL de la suela (de la herramienta o de cualquier CAD).</div>
+    <div class="param"><span>Pie</span><select id="fea-side"><option value="derecho">Derecho</option><option value="izquierdo">Izquierdo</option></select></div>
+    <label class="chk"><input type="checkbox" id="fea-flip"> Invertir la cara de apoyo</label>
+    <div class="hint">Se detecta sola la cara que toca el suelo (en verde en la vista). Si sale al revés, márquelo.</div>
+  </section>
+
+  <section>
+    <h2>2 · Persona y carga</h2>
+    <div class="param"><span>Peso (kg)</span><input type="number" data-fea="mass_kg" value="70" step="1" min="20" max="200"></div>
+    <div class="param"><span>Peso sobre este pie de pie (%)</span><input type="number" data-fea="share_pct" value="50" step="1" min="10" max="100"></div>
+    <div class="param"><span>Pico de la marcha (× peso)</span><input type="number" data-fea="gait_bw" value="1.2" step="0.05" min="1" max="3"></div>
+    <div class="param"><span>Casos</span><span class="cases">
+      <label><input type="checkbox" data-case="bipedestacion" checked> De pie</label>
+      <label><input type="checkbox" data-case="talon" checked> Apoyo de talón</label>
+      <label><input type="checkbox" data-case="despegue" checked> Despegue</label></span></div>
+    <div class="param"><span>Pie de carga</span>
+      <select id="fea-foot"><option value="auto">Limpieza + presión (sesión)</option><option value="csv">CSV de presiones cargado</option><option value="generico">Pie genérico</option></select></div>
+    <div class="param"><span>Talla (EU, opcional)</span><input type="number" data-fea="size_eu" value="" step="0.5" min="30" max="50" placeholder="según la suela"></div>
+    <div class="param"><span>Modo de carga</span>
+      <select id="fea-loadmode"><option value="presion" selected>Presión del mapa (rigidez)</option><option value="tejido">Pie con tejido blando (reparto, experimental)</option></select></div>
+    <div class="hint" id="fea-load-hint">«Presión del mapa» aplica la presión plantar tal cual: es la prueba directa de si el lattice cede lo que pide la ley de diseño. «Tejido blando» deja que la suela reparta la presión.</div>
+  </section>
+
+  <section>
+    <h2>3 · Materiales</h2>
+    <div class="param"><span>Lattice: dureza Shore A</span><input type="number" data-fea="shore_a" value="65" step="1" min="30" max="95"></div>
+    <div class="param"><span>Ley del lattice (STL subido)</span>
+      <select id="fea-cell"><option value="auto">Media de las 4 celdas</option><option value="diamond">Diamante</option><option value="bccz">BCC + montantes</option><option value="gyroid">Giroide</option><option value="bcc">BCC</option></select></div>
+    <div class="param"><span>Suela normal: material</span>
+      <select id="fea-ref"><option value="eva" selected>EVA inyectada (55 A)</option><option value="caucho">Caucho / TPR (65 A)</option><option value="pu">Poliuretano (60 A)</option></select></div>
+    <div class="param"><span>Suela normal: Shore A (opcional)</span><input type="number" data-fea="ref_shore_a" value="" step="1" min="20" max="95" placeholder="la del material"></div>
+    <div class="hint">La suela normal es la suela inyectada de referencia, maciza, a la misma longitud. Módulos por la relación de Gent desde la dureza.</div>
+  </section>
+
+  <section>
+    <h2>4 · Detalle</h2>
+    <div class="param"><span>Simulación</span>
+      <select id="fea-detail"><option value="rapida" selected>Rápida (lattice equivalente)</option><option value="detallada">Rápida + detallada (barras reales)</option></select></div>
+    <div class="param"><span>Vóxel detallado</span><select id="fea-vox"><option value="0.6">0,6 mm (más rápida)</option><option value="0.5" selected>0,5 mm</option><option value="0.45">0,45 mm (como la calibración)</option></select></div>
+    <div class="param"><span>Caso detallado</span><select id="fea-dcase"><option value="bipedestacion">De pie</option><option value="talon">Apoyo de talón</option><option value="despegue">Despegue</option></select></div>
+    <div class="hint">La detallada simula cada barra (millones de elementos): cuente varios minutos, incluso más de 10 en suelas grandes.</div>
+    <button class="btn wide primary" id="fea-run">▶ Simular</button>
+  </section>
+</aside>
+
+<div id="center">
+  <div id="toolbar">
+    <select id="v-sole"><option value="lattice">Suela lattice</option><option value="normal">Suela normal</option></select>
+    <select id="v-level"><option value="quick">Rápida</option><option value="detail">Detallada</option></select>
+    <select id="v-case"></select>
+    <select id="v-field"><option value="compression" selected>Compresión (mm)</option><option value="sink">Hundimiento (mm)</option><option value="strain">Deformación del material (%)</option><option value="disp">Desplazamiento (mm)</option></select>
+    <select id="v-scale"><option value="1">Deformada ×1</option><option value="3">×3</option><option value="5">×5</option><option value="0">Sin deformar</option></select>
+    <label class="chk"><input type="checkbox" id="v-cut"> Corte</label>
+    <span class="sep"></span>
+    <button class="btn small" id="v-maps">Mapas 2D</button>
+    <button class="btn small" data-sview="bottom">Inferior</button>
+    <button class="btn small" data-sview="side">Lateral</button>
+    <button class="btn small" data-sview="persp">Perspectiva</button>
+  </div>
+  <div id="sole-canvas-wrap">
+    <canvas id="gl-fea"></canvas>
+    <div id="sole-empty">Suba la suela para verla aquí.</div>
+    <div id="fea-legend" hidden></div>
+  </div>
+  <div id="sole-design-wrap" hidden><img id="fea-png" alt=""></div>
+</div>
+
+<aside id="right">
+  <section><h2>¿Es suficientemente blando?</h2><div id="fea-verdict"><div class="hint">Sin resultados todavía.</div></div></section>
+  <section><h2>Lattice frente a suela normal</h2><div id="fea-compare"><div class="hint">—</div></div></section>
+  <section><h2>Descargas</h2><div class="exports" id="fea-exports"><div class="hint">Simule primero.</div></div>
+    <div class="hint">Informe, tabla por zonas y mapas en inglés.</div></section>
+  <section><h2>Avisos y registro</h2><div id="fea-warn"></div><pre id="fea-log" class="log"></pre></section>
+</aside>
+</main>
+<script type="module" src="/static/fea.js"></script>
+</body>
+</html>

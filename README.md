@@ -161,6 +161,28 @@ imprimirla en MSLA (resina flexible F39):
 Línea de órdenes: `python cli_sole.py --talla 41 [--csv bilateral_pressures.csv]`.
 Detalles y relaciones matemáticas: [docs/SUELA.md](docs/SUELA.md).
 
+## Simulación FEA de la suela (¿es el lattice suficientemente blando?)
+
+En `/fea` (enlazada desde el modo suela y el bilateral) se **sube cualquier STL de suela** (o se usa
+la suela generada en la sesión). El programa detecta la cara que toca el suelo y la apoya. Después
+simula el pie encima (de pie, apoyo de talón y despegue) y compara la suela con la **suela normal**:
+la suela inyectada de referencia, maciza, en EVA, caucho o PU.
+
+Por zona (talón, mediopié, cabezas metatarsianas, dedos) da:
+
+- la compresión de la capa lattice;
+- la compresión que pide la ley de diseño de la suela, con un veredicto (*más rígido*, *según el
+  diseño* o *más blando*);
+- la compresión y la rigidez de la suela normal con la misma carga.
+
+Hay dos niveles:
+
+- **Rápida** (lattice como material equivalente, Gibson–Ashby): segundos a un minuto.
+- **Detallada** (cada barra, vóxeles de 0,45–0,6 mm): varios minutos.
+
+Línea de órdenes: `python cli_sole_fea.py mi_suela.stl --pie derecho --peso 70 [--csv …] [--detallada]`.
+Detalles: [docs/FEA.md](docs/FEA.md).
+
 ## Corte de plantilla y revisión por IA
 
 - **Tipo de corte** (Parámetros → Segmentación y corte de plantilla): `plantilla` (por defecto) o

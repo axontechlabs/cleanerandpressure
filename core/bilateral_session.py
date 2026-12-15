@@ -286,6 +286,116 @@ class BilateralSession:
             return result_json({"sole": r.report, "parameters": r.params})
         raise SoleError("Exportación de suela desconocida.")
 
+    # ------------------------------------------------------------------ simulación FEA de la suela
+    def fea_load(self, data: bytes, name: str) -> dict:
+        """STL de suela subido por el usuario (cualquier origen)."""
+        from .mesh_io import load_stl_bytes
+        from .sole_fea import FEAError, align_sole
+        try:
+            mesh = load_stl_bytes(data)
+        except ValueError as e:
+            raise FEAError(str(e)) from e
+        self.fea_src = {"mesh": mesh, "name": name, "cell_maps": None, "design": None, "side": None}
+        self.fea_result = None
+        _, info = align_sole(mesh)
+        self.fea_src["align"] = info
+        return {"name": name, "faces": int(mesh.n_faces), "align": info}
+
+    def fea_use_sole(self, side: str) -> dict:
+        """La suela generada en esta sesión (sabe qué celda hay en cada zona y su ley de diseño)."""
+        from .sole_fea import align_sole
+        r = self.sole(side)
+        m = r.maps
+        self.fea_src = {"mesh": r.printable, "name": f"sole_{'right' if side == 'derecho' else 'left'}_printable.stl",
+                        "cell_maps": {"X": m["X"], "Y": m["Y"], "cells": m["cells"]}, "design": r.params, "side": side}
+        self.fea_result = None
+        _, info = align_sole(r.printable)
+        self.fea_src["align"] = info
+        return {"name": self.fea_src["name"], "faces": int(r.printable.n_faces), "align": info, "side": side}
+
+    def fea_preview(self, flip: bool = False):
+        """Suela colocada sobre el suelo (malla ligera para la vista) y caras que tocan el suelo."""
+        from .sole_fea import FEAError, align_sole, light_surface
+        src = getattr(self, "fea_src", None)
+        if not src:
+            raise FEAError("Suba primero el STL de la suela (o use la suela generada).")
+        m, info = align_sole(src["mesh"], flip)
+        src["align"] = info
+        return light_surface(m)
+
+    def fea_foot(self, side: str, source: str):
+        from .sole import foot_from_session
+        csv_feet = getattr(self, "sole_csv_feet", {})
+        if source == "csv" and side in csv_feet:
+            return csv_feet[side]
+        if source == "generico":
+            return None
+        if self.result is not None:
+            return foot_from_session(self, side)
+        if source == "auto" and side in csv_feet:
+            return csv_feet[side]
+        if source in ("simulacion", "csv"):
+            from .sole_fea import FEAError
+            raise FEAError("No hay simulación (ni CSV de ese pie) en esta sesión: use el pie genérico.")
+        return None
+
+    def fea_defaults(self) -> dict:
+        """Peso y reparto de la simulación bilateral, si la hay."""
+        if self.result is None:
+            return {}
+        g = self.result.get("global", {})
+        return {"mass_kg": g.get("mass_kg"), "split": {"izquierdo": g.get("split_left_pct"), "derecho": g.get("split_right_pct")}}
+
+    def fea_run(self, side: str, params: dict | None, foot_source: str = "auto", log=None) -> dict:
+        from .sole_fea import FEAError, FEAParams, run
+        src = getattr(self, "fea_src", None)
+        if not src:
+            raise FEAError("Suba primero el STL de la suela (o use la suela generada).")
+        d = dict(params or {})
+        dflt = self.fea_defaults()
+        if not d.get("mass_kg") and dflt.get("mass_kg"):
+            d["mass_kg"] = dflt["mass_kg"]
+        if not d.get("share_pct") and (dflt.get("split") or {}).get(side):
+            d["share_pct"] = dflt["split"][side]
+        prm = FEAParams.from_dict(d)
+        foot = self.fea_foot(side, foot_source)
+        res = run(src["mesh"], side, foot, prm, cell_maps=src.get("cell_maps"), name=src["name"],
+                  log=log or (lambda *a: None), design=src.get("design"))
+        res.report["source_file"] = src["name"]
+        self.fea_result = res
+        return res.report
+
+    def fea(self):
+        from .sole_fea import FEAError
+        r = getattr(self, "fea_result", None)
+        if r is None:
+            raise FEAError("Ejecute primero la simulación FEA.")
+        return r
+
+    def fea_state(self) -> dict:
+        src = getattr(self, "fea_src", None)
+        r = getattr(self, "fea_result", None)
+        return {"source": None if not src else {"name": src["name"], "side": src.get("side"), "align": src.get("align"),
+                                                "generated": src.get("cell_maps") is not None},
+                "report": None if r is None else r.report, "defaults": self.fea_defaults(),
+                "soles": sorted(getattr(self, "soles", {}).keys()), "simulated": self.result is not None,
+                "csv_sides": sorted(getattr(self, "sole_csv_feet", {}).keys())}
+
+    def fea_zip(self) -> bytes:
+        import io
+        import zipfile
+        from .sole_fea import CASE_EN, comparison_png, report_json, zones_csv
+        r = self.fea()
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("sole_fea_report.json", report_json(r))
+            z.writestr("sole_fea_zones.csv", zones_csv(r))
+            for (k, lvl, case) in r.cases:
+                if k == "lattice":
+                    z.writestr(f"sole_fea_{CASE_EN[case]}_{'quick' if lvl == 'quick' else 'detailed'}.png",
+                               comparison_png(r, case, lvl))
+        return buf.getvalue()
+
     def state(self) -> dict:
         return {
             "files": {s: self.pipes[s].name for s in SIDES},

@@ -20,6 +20,7 @@ from core.bilateral_session import BilateralSession
 from core.mesh_io import stl_bytes
 from core.pipeline import PipelineError
 from core.sole import LAYERS as SOLE_LAYERS, SoleError
+from core.sole_fea import FEAError
 
 
 def make_routes(static_dir, workspace, json_response, body_json):
@@ -32,7 +33,7 @@ def make_routes(static_dir, workspace, json_response, body_json):
                 return fn(*a, **k)
         try:
             return await run_in_threadpool(locked), None
-        except (BilateralError, PipelineError, AIError, SoleError) as e:
+        except (BilateralError, PipelineError, AIError, SoleError, FEAError) as e:
             return None, json_response({"error": str(e)}, 400)
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
@@ -255,7 +256,107 @@ def make_routes(static_dir, workspace, json_response, body_json):
             fname, mt = f"sole_{sn}_{'printable' if what == 'printable' else LAYER_EN.get(what, what)}.{fmt}", "application/octet-stream"
         return Response(res, media_type=mt, headers={"Content-Disposition": f'attachment; filename="{fname}"'})
 
+    # ---------------------------------------------------------------- simulación FEA de la suela
+    fea_log: list[str] = []
+
+    def _bin(v, f, vals=None):
+        head = np.array([len(v), len(f), 0 if vals is None else 1], dtype="<u4").tobytes()
+        out = head + np.asarray(v, "<f4").tobytes() + np.asarray(f, "<u4").tobytes()
+        if vals is not None:
+            out += np.asarray(vals, "<f4").tobytes()
+        return Response(out, media_type="application/octet-stream", headers={"Cache-Control": "no-store"})
+
+    async def fea_page(request: Request):
+        from app.server import html_page
+        return html_page(static_dir / "fea.html")
+
+    async def fea_state(request: Request):
+        res, err = await run(session.fea_state)
+        return err or json_response({"report": res, "state": session.state()})
+
+    async def fea_upload(request: Request):
+        data = await request.body()
+        name = request.query_params.get("name", "sole.stl")
+        res, err = await run(session.fea_load, data, name)
+        return err or json_response({"report": res})
+
+    async def fea_use_sole(request: Request):
+        body = await body_json(request)
+        res, err = await run(session.fea_use_sole, body.get("side") or "derecho")
+        return err or json_response({"report": res})
+
+    async def fea_preview(request: Request):
+        flip = request.query_params.get("flip") in ("1", "true")
+        res, err = await run(session.fea_preview, flip)
+        return err or _bin(*res)
+
+    async def fea_run(request: Request):
+        body = await body_json(request)
+        fea_log.clear()
+
+        def log(*a):
+            fea_log.append(" ".join(str(x) for x in a))
+            del fea_log[:-200]
+        res, err = await run(session.fea_run, body.get("side") or "derecho", body.get("params") or {},
+                             body.get("foot_source") or "auto", log)
+        return err or json_response({"report": res, "log": fea_log[-60:]})
+
+    async def fea_progress(request: Request):
+        return json_response({"log": fea_log[-8:]})
+
+    async def fea_mesh(request: Request):
+        key, level, case = (request.path_params[k] for k in ("sole", "level", "case"))
+        field = request.query_params.get("field", "sink")
+        scale = float(request.query_params.get("scale", "1") or 1)
+        from core.sole_fea import display_mesh
+
+        def do():
+            r = session.fea()
+            if (key, level, case) not in r.cases:
+                raise FEAError("No hay resultados para esa suela y caso.")
+            return display_mesh(r, key, level, case, scale, field)
+        res, err = await run(do)
+        return err or _bin(*res)
+
+    async def fea_png(request: Request):
+        level, case = request.path_params["level"], request.path_params["case"]
+        from core.sole_fea import CASE_EN, comparison_png
+        res, err = await run(lambda: comparison_png(session.fea(), case, level))
+        if err:
+            return err
+        hd = {"Cache-Control": "no-store"}
+        if request.query_params.get("download"):
+            hd["Content-Disposition"] = f'attachment; filename="sole_fea_{CASE_EN.get(case, case)}_{level}.png"'
+        return Response(res, media_type="image/png", headers=hd)
+
+    async def fea_export(request: Request):
+        what = request.path_params["what"]
+        from core.sole_fea import report_json, zones_csv
+        if what == "json":
+            res, err = await run(lambda: report_json(session.fea()))
+            return err or Response(res, media_type="application/json",
+                                   headers={"Content-Disposition": 'attachment; filename="sole_fea_report.json"'})
+        if what == "csv":
+            res, err = await run(lambda: zones_csv(session.fea()))
+            return err or Response(res, media_type="text/csv",
+                                   headers={"Content-Disposition": 'attachment; filename="sole_fea_zones.csv"'})
+        if what == "zip":
+            res, err = await run(session.fea_zip)
+            return err or Response(res, media_type="application/zip",
+                                   headers={"Content-Disposition": 'attachment; filename="sole_fea.zip"'})
+        return json_response({"error": "Exportación desconocida."}, 404)
+
     return [
+        Route("/fea", fea_page),
+        Route("/api/bi/fea/state", fea_state),
+        Route("/api/bi/fea/upload", fea_upload, methods=["POST"]),
+        Route("/api/bi/fea/use_sole", fea_use_sole, methods=["POST"]),
+        Route("/api/bi/fea/preview", fea_preview),
+        Route("/api/bi/fea/run", fea_run, methods=["POST"]),
+        Route("/api/bi/fea/progress", fea_progress),
+        Route("/api/bi/fea/mesh/{sole}/{level}/{case}", fea_mesh),
+        Route("/api/bi/fea/png/{level}/{case}", fea_png),
+        Route("/api/bi/fea/export/{what}", fea_export),
         Route("/bilateral", page),
         Route("/suela", sole_page),
         Route("/api/bi/sole/state", sole_state),
